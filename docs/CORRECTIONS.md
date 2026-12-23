@@ -48,7 +48,7 @@ against the real PDS headers of scene `m3g20090607t025544_v01` (kept in
 | Problem | Evidence | Handling |
 |---|---|---|
 | 613 of 2,196 library rows were USGS `errorbars_for_*` files | library listing | skipped by the reader; dropped automatically when older libraries are loaded |
-| Along-track detector stripes produced false band depths | IBD maps striped; 30 % vs 9 % LCP detections in edge vs other columns | cross-track destriping (METHOD §1) |
+| Along-track detector stripes produced false band depths | IBD maps striped | cross-track destriping (METHOD §1) |
 | Weakly pyroxene-bearing soil labelled Mg-spinel | 84 pixels; their 1 µm band (0.013) was as deep as in LCP pixels | relative absent-band rule (`max_ratio` 0.25), spinel `min_fit` 0.90 |
 | An undetected material's first reference became an LSMA/CEM endmember | a featureless lab glass "explained" every pixel | endmembers only for detected materials, plus a scene-median background endmember |
 
@@ -66,12 +66,33 @@ Checked against the real test area (lines 3000–3149 of m3g20090607t025544_v01)
 | Nearly band-free references used | e.g. Anorthite GDS28 (1.25 µm depth 0.25 %), Bytownite HS105.1B (0.19 %), Cr-diopside with a 0.28 % 2 µm band | references need each feature ≥ 2 % deep (`min_reference_depth`) |
 | RELAB 74001 used as a glass reference | 74001's black beads are the crystallised (olivine + ilmenite) equivalent of the 74220 orange glass | removed from the glass references |
 | ÷30000 fallback for integer reflectance | kept a scale factor this project had already shown to be wrong | integer reflectance is refused with an explanation |
-| Apollo 16 treated as independent ground truth | the L2 ground-truth correction was derived from Apollo 16 soil 62231 (Isaacson et al., 2013) | flagged in `sites.py` and METHOD §1 |
+| Apollo 16 treated as independent ground truth | the M3 ground-truth correction was derived from Apollo 16 soil 62231 | flagged in `sites.py` and METHOD §1. *This review also claimed that the L2 files already include the correction. They do not; see below* |
 | Methods paragraph omitted destriping | destriping (on by default) changes the data but was not reported | added to `*_methods.md` |
 | Cross-check labels GOOD/REVIEW/POOR | "POOR" suggested a wrong detection, but weak soil bands are simply hard to confirm by whole-spectrum methods | CONFIRMED / PARTLY / UNCONFIRMED |
 
 Unchanged on the real test area: 20.2 % low-Ca pyroxene detections, 0.00 % false alarms for
 every material on featureless nulls.
+
+## Found by checking against the Apollo samples (v0.2.0)
+
+Version 0.1.2 found no high-Ca pyroxene on the Apollo 17 valley floor, which is made of high-Ca basalt.
+[VALIDATION.md](VALIDATION.md) has the results at all six landing sites and the effect of each change.
+
+| Problem in v0.1.2 | Evidence | Handling |
+|---|---|---|
+| The 2 µm band helped to choose between the pyroxenes | M3's calibration leaves a false 2 µm band in warm strips and removes part of the real one in cold strips; with the 1 µm band alone, high-Ca pyroxene on the valley floor rose from 0 to 32 and 43 % in two strips | the 2 µm band must be present but has weight 0 |
+| The ground-truth correction was missing | METHOD §1 and `sites.py` said the L2 files include it. The archive's own documentation says they do not (M3 Archive SIS, section 2.5.4.1) | applied by default, chosen by date (`--ground-truth`) |
+| Best match chosen by fit × depth | Tetracorder uses the highest fit; fit × depth is only one of its products | highest fit, for references and for materials |
+| Features weighted by reference depth | Tetracorder weights them by band area | band area, unless the rules set weights |
+| The worse-fitting pyroxene could be named | the limits were applied before the fits were compared, as in Tetracorder. In the June strip at Apollo 12, 44 % of the pixels were called low-Ca; in 62 % of those, high-Ca fitted better but its band was just under the depth limit | such pixels are left unnamed. Two orbits over Apollo 12 now give the same name in 84 % of the cells instead of 54 % |
+| The margin ignored a mineral that had just missed a limit | it read 1.0, "no doubt at all", in just those pixels | the other pyroxene always counts; names are called clear from 0.03 up |
+| Limits of 3 % depth and 0.85 fit for the 1 µm minerals | average mature highland soil already has a 3.4 % deep 1 µm band once corrected | 5.5 % and 0.90 |
+| Pigeonite used as a low-Ca reference | its band (953–1030 nm) overlaps both groups; it labelled the whole valley floor low-Ca | removed |
+| Only terrestrial pyroxenes as references | returned lunar samples in the same library match the soil better | samples 24085, 76015, 67701 and 60019 added |
+| "No Mg-spinel: PASS" in the validation report | spinel had been skipped for lack of a reference, so it could not have been found | reported as NOT TESTED |
+| A handful of pixels counted as "present" | any detection above 0 % passed | present needs at least 5 % of the pixels, absent less than 1 % |
+| Streaks left after destriping | single columns off by up to 4 points of band depth, because their response drifts along the strip | second, local destriping step (METHOD §1) |
+| Edge columns of the first test area blamed on the detector | 30 % low-Ca pyroxene in columns 270–303 against 9 % elsewhere had been called an artefact. With both destriping steps the patch is still there, and the ground gets darker as the band gets deeper, which destriping cannot cause | probably real; only one strip covers it, so not confirmed |
 
 ## References to re-check
 

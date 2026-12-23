@@ -21,23 +21,44 @@ al., 2013), 85 bands from 461 to 2976 nm. Data type, fill value (`data ignore va
   above 85° are masked by default (`--max-incidence`). L2 reflectance is already
   photometrically normalised to i = 30°, e = 0°, g = 30°, so no further photometric
   correction is applied.
-* **Calibration caveat.** L2 reflectance includes a ground-truth correction derived from
-  Apollo 16 soil 62231 at the Apollo 16 site (Isaacson et al., 2013). Agreement at Apollo 16
-  is therefore partly built in, so other sites (e.g. Apollo 17) are better validation targets.
+* **Ground-truth correction.** The archived L2 files do *not* include the M3 team's last
+  calibration step; users apply it themselves (M3 Archive SIS, section 2.5.4.1, step 5, Table 2-7).
+  `lunacorder` does so by default (`--ground-truth auto`). It multiplies each band by the factor for a
+  *cold* or a *warm* detector, chosen by the date in the scene ID. Without this step the 1 µm band
+  of lunar soil is about 2 points too shallow, as much as the bands to be detected. Two limits remain:
+  * **All factors are 1.0 beyond about 1500 nm.** There, warm strips show a false broad band near
+    2 µm (about 2.5 % deep in mature highland soil), and cold strips lack part of the real one.
+  * **The factors were derived from Apollo 16 soil 62231**, so agreement at Apollo 16 is partly
+    built in. Other sites are better tests (see [VALIDATION.md](VALIDATION.md)).
+* **Warm or cold.** Cold strips (19 Jan–14 Feb, 15–27 Apr and 12 Jul–16 Aug 2009) usually have 1 µm bands
+  1–2 points shallower than warm strips over the same ground. They miss pyroxene and do not
+  separate low-Ca from high-Ca reliably. Every run on one prints a warning and records it in `*_run.json`.
+* **Position.** The spacecraft lost its second star tracker in mid-May 2009 (M3 Archive SIS, Table 2-2).
+  Images taken after that were up to 4 km away from earlier ones over the same ground.
 
 ### Cross-track destriping
 
 M3 is a pushbroom imager: every image column comes from one detector element, and small
-differences in spectral response between elements create along-track stripes. In the first
-real-data test (scene m3g20090607t025544_v01, lines 3000–3149), IBD1000 column medians varied
-by twice the pixel noise, and 30 % of pixels in the edge columns (270–303) were labelled low-Ca
-pyroxene against 9 % elsewhere. Before identification, each pixel is divided by its own mean
-reflectance over the good bands, so albedo is preserved. The median of these shapes along each
-column is compared with the scene median, and the ratio gives a per-column, per-band gain. By
-default the gains come from about 1,000 lines spread over the whole strip, so local geology
-averages out. Dividing by these gains reduced the IBD1000 column jitter from 0.121 to 0.018,
-well below the per-pixel noise (0.057). Destriping can be disabled (`--destripe none`) or
-estimated from the mapped window only.
+differences in spectral response between elements create along-track stripes. They are removed in two
+steps. Both work on each pixel's spectral *shape* (the pixel divided by its own mean over the good
+bands), so brightness is preserved.
+
+1. **Whole strip.** The median shape of each column is compared with the scene median, and the ratio
+   gives a per-column, per-band gain. By default it comes from about 1,000 lines spread over the
+   strip, so local geology averages out.
+2. **Local streaks.** Columns drift along a strip, so step 1 leaves streaks. In blocks of 200 lines,
+   each pixel is compared with a running median over its 21 neighbours *on the same line*. The median
+   of that ratio down the column is its remaining gain, interpolated between blocks.
+
+At the Apollo 17 site, step 2 cut the column-to-column jitter in 1 µm band depth from 0.35–0.59 to
+0.10–0.15 percentage points in four strips. The method and block length were chosen only by how well
+different orbits agree over the same ground, not by which minerals come out: the scatter between orbits
+fell in all 15 pairs of strips compared at Apollo 15, 16 and 17.
+
+Step 2 also removes real features that are narrower than about 10 columns *and* run along the track for
+more than about 100 lines. Neither step removes broad trends: band depth can still differ by about
+1 point between the two sides of an image. Destriping can be disabled (`--destripe none`), or step 1 can
+use the mapped window only (`--destripe window`).
 
 ## 2. Reference library
 
@@ -84,13 +105,20 @@ Then:
 * **Band depth:** D = b · D_ref, where D_ref = max(−x) is the reference's own band depth.
 * **Uncertainty:** σ_D = D_ref · √[ Σ(y − bx)² / ((n − 1) Σ x²) ].
 
-A material with several features combines them with weights wₖ = D_ref,k / Σ D_ref:
+A material with several features combines them with weights wₖ that add up to 1:
 
-F = Σ wₖFₖ,  D = Σ wₖDₖ,  σ_D = √Σ (wₖσ_D,k)²,  **score = F × D**.
+F = Σ wₖFₖ,  D = Σ wₖDₖ,  σ_D = √Σ (wₖσ_D,k)²
 
-Each reference spectrum of a material is evaluated separately. The material takes the
-best-scoring reference that passes all rules, and that reference is recorded in the
-`best_reference` output.
+By default wₖ is proportional to the area of the reference's absorption band, as in Tetracorder. The
+expert system can set the weights instead, and does so for the two pyroxenes: the 1 µm band has weight 1
+and the 2 µm band weight 0. The 2 µm band must be there (b > 0), but it does not affect the fit or the
+depth, because M3's calibration distorts it (§1). **For pyroxenes, fit and depth therefore describe the
+1 µm band only.** At the Apollo 17 site this was the most important rule; see the one-at-a-time test in
+[VALIDATION.md](VALIDATION.md).
+
+Each reference spectrum of a material is evaluated separately. The material takes the passing reference
+with the **highest fit**, and that reference is recorded in the `best_reference` output. **Fit × depth**
+is written as a product, as Tetracorder does, but it decides nothing.
 
 ### Detection rules
 
@@ -110,8 +138,29 @@ amplitude of a half-sine band template spanning that window's continuum. Fitting
 at once suppresses noise: on the synthetic benchmark, the single-band version wrongly
 rejected 36–83 % of genuine olivine and spinel pixels at σ = 0.004.
 
-Within each group, the detected material with the largest score wins. The **margin**
-(best − second) / best flags ambiguous pixels.
+Within each group, the detected material with the **highest fit** wins, as in Tetracorder: the shape of a
+band says which mineral it is, its depth only how strong the band is.
+
+**Rivals.** Low-Ca and high-Ca pyroxene are identified from the same bands, so the better fit has to decide
+between them. Tetracorder applies the limits first and compares the fits of whatever is left (version 6.00
+source, `tp1mat.r` and `tp1all.r`). If the better-fitting pyroxene has a band just below the depth limit,
+the pixel then gets the name of the *other* one. `lunacorder` leaves such a pixel unnamed. The rule holds for
+any materials of one group with the same feature windows.
+
+**Margin.** (F_best − F_second) / F_best, where F_second is the best fit among the other detected materials
+and any rival that shows the band, detected or not. A name is called **clear** from a margin of 0.03 up. At the
+three landing sites where the map shows both pyroxenes, a second orbit then gave the same name in 93–98 % of the
+cells, against 27–81 % below 0.03 ([VALIDATION.md](VALIDATION.md)).
+
+**Hard limits.** Tetracorder can also lower fit and depth gradually between two limits. `lunacorder` uses one
+limit for each.
+
+### Limits in use
+
+The 1 µm minerals (olivine and the pyroxenes) need a band at least 5.5 % deep and a fit of at least 0.90.
+Corrected average mature highland soil has a 3.4 % deep 1 µm band (Apollo 16 soil 62231), so the depth
+limit is that soil plus about 2 points, the size of the ground-truth correction. The other limits are in
+[`lunar_m3.yaml`](../src/lunacorder/data/lunar_m3.yaml).
 
 ## 4. Spectral parameters
 
@@ -138,8 +187,8 @@ project's earlier notebooks run alongside it as independent evidence (`ensemble=
   material that spectrum belongs to is reported. Band-depth spectra are used because
   continuum-removed spectra are all close to 1: on the first real test area, featureless
   noise matched the library at 0.002 rad, *closer* than real pixels (0.007 rad), so no
-  threshold could reject anything. On band-depth spectra, featureless nulls score ≥ 0.45 rad
-  and none passed. Spectra are never averaged into endmembers, because averaging
+  threshold could reject anything. On band-depth spectra, 99 % of featureless nulls score above
+  0.45 rad and none passed. Spectra are never averaged into endmembers, because averaging
   continuum-removed spectra of different compositions smears band positions.
 * **LSMA.** Fully constrained (non-negative, sum-to-one) unmixing of *reflectance*, with a
   shade endmember (Adams et al., 1986). The endmembers are the reference spectra that feature
@@ -158,9 +207,10 @@ no "none" answer. They therefore cannot replace feature fitting. They only confi
 each pixel detected by feature fitting, the **consensus** product (0–3) counts how many of
 the three methods name the same material, and `*_crosscheck.csv` gives agreement per material
 (CONFIRMED ≥ 70 %, PARTLY ≥ 50 %, else UNCONFIRMED). Weak bands in mature soil are rarely
-confirmed by whole-spectrum methods. On the first real test area SAM + SID confirmed < 1 % of
-the low-Ca pyroxene pixels, but every match it made named low-Ca pyroxene. Treat agreement as
-strong evidence, and treat disagreement as "unconfirmed", not as evidence of an error.
+confirmed by whole-spectrum methods. On the first real test area SAM + SID named low-Ca pyroxene in
+26 % of the pixels where feature fitting found it, but also in 23 % of the others, so there it neither
+confirms nor contradicts the map. Compare the two rates before counting agreement as evidence, and treat
+disagreement as "unconfirmed", not as an error.
 
 ## 6. Map projection
 
@@ -170,8 +220,12 @@ within one cell width. The CRS is the IAU Moon 2015 sphere (R = 1737.4 km).
 
 ## 7. Known limitations
 
-* The HCP 2 µm band often extends past 2.5 µm, so its right continuum lies inside the band
-  and HCP depths are lower bounds.
+* **Which pyroxene rests on the 1 µm band alone.** Glass, olivine or ilmenite mixed into the soil can shift
+  that band and change the label. Where the margin is below 0.03, read the label as "pyroxene, type unclear".
+* **A blank pixel means "not detected in this strip".** Bands in mature soil are close to the 5.5 % limit:
+  at Apollo 17, 53 % of the 400 m cells with pyroxene in one strip were blank in another.
+* The HCP 2 µm band often extends past 2.5 µm, so its right continuum lies inside the band. It is only
+  used to check that the band is present.
 * Plagioclase is detectable only as crystalline plagioclase with a 1.25 µm band and minor
   mafic content (PAN). The map shows where that band is present, not plagioclase abundance.
 * Opaque minerals (e.g. ilmenite) have no diagnostic absorptions in this range.
