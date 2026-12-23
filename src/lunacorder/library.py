@@ -24,6 +24,7 @@ import os
 import re
 import zipfile
 from dataclasses import dataclass, field
+from importlib import resources
 from pathlib import Path
 
 import numpy as np
@@ -384,6 +385,15 @@ def read_relab_folder(root: str | os.PathLike, catalog: dict[str, str] | None = 
             sp.name = f"{name} [{p.stem}]"
         spectra.append(sp)
     return spectra
+
+
+def read_lunar_references() -> list[Spectrum]:
+    """The spectra that come with the package: olivine, plagioclase and volcanic glass from returned
+    lunar samples, and Mg-spinel made or chosen as lunar analogues (``data/lunar_references.csv``)."""
+    text = resources.files("lunacorder.data").joinpath("lunar_references.csv").read_text(encoding="utf-8")
+    rows = [line.split(",") for line in text.splitlines() if line and not line.startswith("#")]
+    table = np.array([[float(v) for v in row] for row in rows[1:]])
+    return [Spectrum(name, table[:, 0], table[:, i], "RELAB") for i, name in enumerate(rows[0]) if i]
 
 
 def read_mineral_list(path: str | os.PathLike) -> list[str]:

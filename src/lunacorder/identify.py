@@ -63,6 +63,15 @@ class _Absent:
     window: np.ndarray
     max_depth: float
     max_ratio: float | None = None
+    or_max_ratio: float | None = None
+
+
+@dataclass
+class _Present:
+    left: np.ndarray
+    right: np.ndarray
+    window: np.ndarray
+    min_ratio: float
 
 
 @dataclass
@@ -81,6 +90,7 @@ class ResolvedExpert:
     references: list[_Reference]
     absent: dict[int, list[_Absent]]
     skipped: dict[str, str] = field(default_factory=dict)
+    present: dict[int, list[_Present]] = field(default_factory=dict)
 
     def references_for(self, material: int) -> list[_Reference]:
         return [r for r in self.references if r.material == material]
@@ -122,17 +132,20 @@ def resolve(expert: ExpertSystem, library: SpectralLibrary, wavelengths: np.ndar
 
     references: list[_Reference] = []
     absent: dict[int, list[_Absent]] = {}
+    present: dict[int, list[_Present]] = {}
     skipped: dict[str, str] = {}
+
+    def span(mat, rule):
+        left = _band_indices(wl, usable, *rule.left)
+        right = _band_indices(wl, usable, *rule.right)
+        if len(left) == 0 or len(right) == 0:
+            raise ValueError(f"{mat.name}: '{rule.name}' has no usable continuum bands")
+        window = np.arange(left[0], right[-1] + 1)
+        return left, right, window[usable[window]]
+
     for mi, mat in enumerate(expert.materials):
-        absent[mi] = []
-        for a in mat.absent:
-            left = _band_indices(wl, usable, *a.left)
-            right = _band_indices(wl, usable, *a.right)
-            if len(left) == 0 or len(right) == 0:
-                raise ValueError(f"{mat.name}: absent-feature '{a.name}' has no usable continuum bands")
-            window = np.arange(left[0], right[-1] + 1)
-            window = window[usable[window]]
-            absent[mi].append(_Absent(left, right, window, a.max_depth, a.max_ratio))
+        absent[mi] = [_Absent(*span(mat, a), a.max_depth, a.max_ratio, a.or_max_ratio) for a in mat.absent]
+        present[mi] = [_Present(*span(mat, p), p.min_ratio) for p in mat.present]
 
         candidates = _match_references(library, mat)
         if not candidates:
@@ -166,7 +179,7 @@ def resolve(expert: ExpertSystem, library: SpectralLibrary, wavelengths: np.ndar
                                  + ", ".join(reasons[:5]))
     for name, why in skipped.items():
         warnings.warn(f"{name} will not be mapped: {why}", stacklevel=2)
-    return ResolvedExpert(expert, wl, references, absent, skipped)
+    return ResolvedExpert(expert, wl, references, absent, skipped, present)
 
 
 def _feature_weights(wl: np.ndarray, mat: MaterialDef, feats: list[_Feature]) -> np.ndarray:
@@ -306,24 +319,21 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
             refs = resolved.references_for(mi)
             if not refs:
                 continue
-            # Absent-feature rules depend only on the pixel, not the reference
-            allowed = np.ones(stop - start, bool)
-            ratio_rules = []
-            for rule in resolved.absent[mi]:
-                a_depth = absent_depth(wl, block, rule)
-                allowed &= a_depth <= rule.max_depth
-                if rule.max_ratio is not None:
-                    ratio_rules.append((a_depth, rule.max_ratio))
+            # The depths of unwanted and required bands depend only on the pixel, not the reference
+            unwanted = [(absent_depth(wl, block, rule), rule) for rule in resolved.absent[mi]]
+            required = [(absent_depth(wl, block, rule), rule) for rule in resolved.present.get(mi, [])]
 
             best_rank = np.full(stop - start, -1.0)
             for ref in refs:
                 f_tot = np.zeros(stop - start)
                 d_tot = np.zeros(stop - start)
                 v_tot = np.zeros(stop - start)
-                feature_ok = np.ones(stop - start, bool)
+                has_band = np.ones(stop - start, bool)
+                first = None
                 for w, feat in zip(ref.weights, ref.features):
                     f, d, s = fit_feature(wl, block, feat)
-                    feature_ok &= (d > 0) & (f >= feat.min_fit)
+                    has_band &= (d > 0) & (f >= feat.min_fit)
+                    first = d if first is None else first
                     if w > 0:  # a weight-0 feature must be present but does not count
                         f_tot += w * f
                         d_tot += w * d
@@ -332,10 +342,16 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
                 score = f_tot * d_tot
                 with np.errstate(invalid="ignore", divide="ignore"):
                     snr = np.where(s_tot > 0, d_tot / s_tot, np.inf)
-                has_band = allowed & feature_ok & (snr >= mat.min_snr)
-                # Relative absence: the unwanted band must be weak compared with the diagnostic one
-                for a_depth, max_ratio in ratio_rules:
-                    has_band &= a_depth <= max_ratio * d_tot
+                has_band &= snr >= mat.min_snr
+                for a_depth, rule in unwanted:
+                    limit = np.full(stop - start, rule.max_depth)
+                    if rule.or_max_ratio is not None:
+                        limit = np.maximum(limit, rule.or_max_ratio * first)
+                    if rule.max_ratio is not None:
+                        limit = np.minimum(limit, rule.max_ratio * first)
+                    has_band &= a_depth <= limit
+                for p_depth, rule in required:
+                    has_band &= p_depth >= rule.min_ratio * first
                 passes = has_band & (f_tot >= mat.min_fit) & (d_tot >= mat.min_depth)
                 # The best-fitting reference represents the material; any that passes all rules goes first
                 rank = np.where(passes, f_tot + 10.0, f_tot)

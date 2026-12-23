@@ -303,3 +303,48 @@ def test_a_better_fitting_pyroxene_below_its_depth_limit_blocks_the_other(librar
     for limit in (0.055, 0.5):
         name, margin, _ = run(950, high_ca_limit=limit)
         assert name == "Low-Ca pyroxene" and margin == pytest.approx(0.07, abs=0.02)
+
+
+def two_bands(d1, c1, s1, d2, c2=2150, s2=200):
+    return absorbed(WL, [(c1, s1, d1), (c2, s2, d2)], base=0.15)
+
+
+def test_ratio_of_the_two_bands_separates_olivine_from_pyroxene():
+    """Olivine may show a trace of a 2 um band if its own band is strong; pyroxene must show a real one."""
+    from lunacorder.library import read_lunar_references
+
+    lunar = build_library(read_lunar_references(), WL, fwhm_from_spacing(WL), required_range=(540, 2500))
+    lib = build_library(lab_spectra(), WL, fwhm_from_spacing(WL), required_range=(540, 2500))
+    both = type(lib)(names=lib.names + lunar.names, wavelengths=WL, spectra=np.vstack([lib.spectra, lunar.spectra]),
+                     fwhm=lib.fwhm, sources=lib.sources + lunar.sources)
+    r = resolve(ExpertSystem.builtin(), both, WL, GOOD)
+    soil = absorbed(WL, [], base=0.15)
+    olivine = lunar.spectra[lunar.find("72415 dunite fine")[0]].astype(float)
+    mixed = 0.8 * soil + 0.2 * olivine  # a fifth of the pixel is lunar dunite: a 20 % deep band ...
+    false_band = absorbed(WL, [(2000, 250, 0.01)], base=1.0) / absorbed(WL, [], base=1.0)  # ... plus M3's false one
+    augite = two_bands(0.12, 1000, 100, 0.05)
+    no_second_band = two_bands(0.12, 1000, 100, 0.008)
+    res = identify(np.stack([mixed, mixed * false_band, augite, no_second_band])[None], r)
+    names = [res.material_names[k - 1] if k else None for k in res.group_class[0, 0]]
+    assert names[:3] == ["Olivine", "Olivine", "High-Ca pyroxene"]
+    assert "pyroxene" not in str(names[3])
+
+
+def test_absent_limit_scales_with_the_diagnostic_band(library):
+    """or_max_ratio raises an absolute limit for strong bands, max_ratio lowers it for weak ones."""
+    import dataclasses
+
+    def detected(d1, d2, **limits):
+        expert = ExpertSystem.builtin()
+        mats = [dataclasses.replace(m, absent=[dataclasses.replace(m.absent[0], **limits)])
+                if m.name == "Olivine" else m for m in expert.materials]
+        with pytest.warns(UserWarning):
+            r = resolve(dataclasses.replace(expert, materials=mats), library, WL, GOOD)
+        res = identify(two_bands(d1, 1060, 170, d2, 2000, 200)[None, None], r)
+        return bool(res.detected[res.material_names.index("Olivine"), 0, 0])
+
+    fixed = dict(max_depth=0.03, max_ratio=None, or_max_ratio=None)
+    assert detected(0.3, 0.02, **fixed) and not detected(0.3, 0.05, **fixed)
+    assert detected(0.3, 0.05, **{**fixed, "or_max_ratio": 0.2})
+    assert not detected(0.3, 0.09, **{**fixed, "or_max_ratio": 0.2})
+    assert detected(0.1, 0.028, **fixed) and not detected(0.1, 0.028, **{**fixed, "max_ratio": 0.15})

@@ -24,12 +24,18 @@ YAML layout::
             left: [690, 760]               # continuum interval (nm)
             right: [1540, 1660]
             weight: 1                      # optional; default = area of the reference's band
+        present:                           # optional: bands that must be there, whatever their shape
+          - name: 2 um band
+            left: [1540, 1660]
+            right: [2380, 2500]
+            min_ratio: 0.2                 # at least 20 % as deep as the first feature
         absent:                            # features that must NOT be present
           - name: 2 um pyroxene band
             left: [1540, 1660]
             right: [2380, 2500]
             max_depth: 0.03
-            max_ratio: 0.25                # optional: also <= 25 % of the diagnostic band depth
+            max_ratio: 0.25                # optional: also <= 25 % of the first feature's depth
+            or_max_ratio: 0.2              # optional: or up to 20 % of the first feature's depth
         min_fit: 0.85
         min_depth: 0.03
         min_snr: 3
@@ -61,7 +67,19 @@ class AbsentDef:
     left: tuple[float, float]
     right: tuple[float, float]
     max_depth: float
-    max_ratio: float | None = None  # also require depth <= max_ratio x the material's fitted depth
+    max_ratio: float | None = None  # also require depth <= max_ratio x the first feature's fitted depth
+    # raise the limit to this share of the first feature's fitted depth where that is more than max_depth
+    or_max_ratio: float | None = None
+
+
+@dataclass
+class PresentDef:
+    """A band that must be there, measured without a reference shape (Tetracorder: feature-ratio constraint)."""
+
+    name: str
+    left: tuple[float, float]
+    right: tuple[float, float]
+    min_ratio: float  # depth >= min_ratio x the first feature's fitted depth
 
 
 @dataclass
@@ -72,6 +90,7 @@ class MaterialDef:
     features: list[FeatureDef]
     exclude: list[str] = field(default_factory=list)
     absent: list[AbsentDef] = field(default_factory=list)
+    present: list[PresentDef] = field(default_factory=list)
     min_fit: float = 0.8
     min_depth: float = 0.02
     min_snr: float = 0.0
@@ -124,8 +143,11 @@ class ExpertSystem:
                           for f in m["features"]],
                 absent=[AbsentDef(name=a["name"], left=_pair(a["left"]), right=_pair(a["right"]),
                                   max_depth=float(a["max_depth"]),
-                                  max_ratio=float(a["max_ratio"]) if "max_ratio" in a else None)
+                                  max_ratio=float(a["max_ratio"]) if "max_ratio" in a else None,
+                                  or_max_ratio=float(a["or_max_ratio"]) if "or_max_ratio" in a else None)
                         for a in m.get("absent", [])],
+                present=[PresentDef(name=p["name"], left=_pair(p["left"]), right=_pair(p["right"]),
+                                    min_ratio=float(p["min_ratio"])) for p in m.get("present", [])],
                 min_fit=float(m.get("min_fit", 0.8)),
                 min_depth=float(m.get("min_depth", 0.02)),
                 min_snr=float(m.get("min_snr", 0.0)),

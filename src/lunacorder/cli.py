@@ -42,6 +42,8 @@ def main(argv: list[str] | None = None) -> None:
     b.add_argument("--relab", help="folder or zip of RELAB .tab files")
     b.add_argument("--extra", nargs="*", default=[], help="two-column (wavelength, reflectance) files")
     b.add_argument("--mineral-list", help="text file, one USGS mineral name per line, to select spectra")
+    b.add_argument("--no-lunar-references", action="store_true",
+                   help="leave out the lunar sample and Mg-spinel spectra that come with the package")
     b.add_argument("--out", required=True, help="output .npz (an ENVI .sli is written alongside)")
 
     m = sub.add_parser("map", help="identify minerals in an M3 scene")
@@ -105,7 +107,8 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == "build-library":
         pipeline.build_scene_library(args.scene_header, args.out, usgs=args.usgs,
-                                     relab=args.relab, extra=args.extra, mineral_list=args.mineral_list)
+                                     relab=args.relab, extra=args.extra, mineral_list=args.mineral_list,
+                                     lunar_references=not args.no_lunar_references)
     else:
         pipeline.map_scene(args.folder, args.scene, args.library, args.out, expert=args.expert,
                            rows=_slice(args.rows), cols=_slice(args.cols),

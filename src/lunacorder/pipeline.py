@@ -16,6 +16,7 @@ from .identify import CLEAR_MARGIN, identify, resolve
 from .library import (
     SpectralLibrary,
     build_library,
+    read_lunar_references,
     read_mineral_list,
     read_relab_folder,
     read_two_column,
@@ -28,12 +29,16 @@ from .parameters import band_parameters
 def build_scene_library(scene_header: str | Path, out: str | Path, usgs: str | Path | None = None,
                         relab: str | Path | None = None, extra: list[str | Path] | None = None,
                         usgs_include: list[str] | None = None, mineral_list: str | Path | None = None,
-                        required_range: tuple[float, float] = DEFAULT_RANGE_NM) -> SpectralLibrary:
+                        required_range: tuple[float, float] = DEFAULT_RANGE_NM,
+                        lunar_references: bool = True) -> SpectralLibrary:
     """Convolve reference spectra to the exact bands of an M3 scene and save them.
 
     ``scene_header`` is the scene's ``*_rfl.hdr``; its wavelengths (and FWHM, if
     present) define the target bands, so the library can never be on a
     different grid than the image.
+
+    ``lunar_references`` adds the returned-sample and Mg-spinel spectra that come with the
+    package, unless the same RELAB spectrum was already read.
     """
     img = EnviImage.open(scene_header, scene_header) if str(scene_header).lower().endswith(".hdr") \
         else EnviImage.open(scene_header)
@@ -60,6 +65,9 @@ def build_scene_library(scene_header: str | Path, out: str | Path, usgs: str | P
         spectra.append(read_two_column(path))
     if not spectra:
         raise ValueError("No reference spectra were read; check the library paths")
+    if lunar_references:
+        have = {s.name.rpartition("[")[2] for s in spectra}
+        spectra += [s for s in read_lunar_references() if s.name.rpartition("[")[2] not in have]
     lib = build_library(spectra, wl, fwhm, required_range=required_range, members=members)
     lib.save(out)
     lib.to_envi_sli(Path(out).with_suffix(".sli"))

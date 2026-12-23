@@ -36,10 +36,15 @@
 #   * Pigeonite was removed from the low-Ca references; it labelled 19-31 % of the same
 #     valley floor low-Ca pyroxene.
 #
+# v0.4 added references that come with the package (data/lunar_references.csv): olivine, plagioclase
+# and glass from returned samples, and Mg-spinel, which no library here had. It also compares the
+# 2 um band with the 1 um band (present, or_max_ratio). With absolute limits alone, returned lunar
+# olivine was named glass, and olivine mixed into real M3 soil pixels was named high-Ca pyroxene.
+#
 # Materials with the same feature windows (here the two pyroxenes) are treated as rivals: where
 # the better-fitting one misses its limits, the pixel is left unnamed instead of taking the other.
 
-name: lunar-m3-v0.3
+name: lunar-m3-v0.4
 wavelength_range_nm: [540, 2500]
 min_reference_depth: 0.02   # a reference must show each diagnostic feature at least 2 % deep
 
@@ -51,7 +56,7 @@ materials:
   - name: Olivine
     group: mafic
     color: "#00b894"
-    references: ["^Olivine"]
+    references: ["^Olivine", "^Lunar olivine"]   # lunar: dunite 72415, troctolite 76535, basalt 15555
     exclude: ["Fo[0-4]?\\d(?!\\d)"]          # drop Fe-rich olivine (Fo < 50); lunar olivine is Mg-rich
     features:
       - name: 1 um composite band
@@ -62,6 +67,9 @@ materials:
         left: [1540, 1660]
         right: [2380, 2500]
         max_depth: 0.03
+        # Three returned lunar olivines (72415, 15555) show a trace of pyroxene beside a 50 % deep
+        # olivine band, and M3 adds a weak false 2 um band of its own.
+        or_max_ratio: 0.2
     min_fit: 0.90
     min_depth: 0.055
     min_snr: 3
@@ -83,6 +91,11 @@ materials:
         left: [1450, 1620]
         right: [2380, 2500]
         weight: 0          # must be present; not reliable enough in M3 to choose LCP or HCP
+    present:
+      - name: 2 um band
+        left: [1540, 1660]
+        right: [2380, 2500]
+        min_ratio: 0.2     # of the 1 um band; olivine has 0.2 or less (docs/METHOD.md)
     min_fit: 0.90
     min_depth: 0.055
     min_snr: 3
@@ -103,6 +116,11 @@ materials:
         left: [1450, 1620]
         right: [2380, 2500]
         weight: 0
+    present:
+      - name: 2 um band
+        left: [1540, 1660]
+        right: [2380, 2500]
+        min_ratio: 0.2     # 0.25 or more in lunar samples, 0.23 or more in M3 at the Apollo sites
     min_fit: 0.90
     min_depth: 0.055
     min_snr: 3
@@ -110,7 +128,8 @@ materials:
   - name: Plagioclase
     group: mafic
     color: "#f2a600"
-    references: ["^Anorthite", "^Bytownite", "^Labradorite", "^Plagioclase"]
+    # Lunar: anorthosites 15415, 60015, 60025, 65315 and 69955, and highland soil 62241
+    references: ["^Anorthite", "^Bytownite", "^Labradorite", "^Plagioclase", "^Lunar plagioclase"]
     features:
       - name: 1.25 um band
         left: [930, 1010]
@@ -130,7 +149,7 @@ materials:
   - name: Mg-spinel
     group: mafic
     color: "#ee7fac"
-    references: ["spinel"]                    # splib07a has none: use RELAB (e.g. synthetic Mg-spinel series)
+    references: ["spinel"]                    # splib07a has none; the package brings eight from RELAB
     exclude: ["Chromite", "Hercynite", "Magnetite"]
     features:
       - name: 2 um band
@@ -152,8 +171,8 @@ materials:
   - name: Fe-bearing glass
     group: mafic
     color: "#6a4ce2"
-    # 74220 = Apollo 17 orange glass soil, 15426 = Apollo 15 green glass. Not 74001: its black
-    # beads are the crystallised (olivine + ilmenite) equivalent of the orange glass.
+    # 74220 and 74002 = Apollo 17 orange glass, 15401 and 15426 = Apollo 15 green glass. Not 74001:
+    # its black beads are the crystallised (olivine + ilmenite) equivalent of the orange glass.
     references: ["glass", "74220", "15426"]
     exclude: ["Obsidian", "Fiberglass", "Glass_(?:Window|Bottle)"]
     features:
@@ -163,9 +182,13 @@ materials:
       - name: 2 um band
         left: [1540, 1660]
         right: [2380, 2500]
+    present:
+      - name: 2 um band
+        left: [1540, 1660]
+        right: [2380, 2500]
+        min_ratio: 0.25     # 0.30 or more in every laboratory glass
     min_fit: 0.90
     min_depth: 0.045          # average of the 1 and 2 um bands; mature highland soil has ~0.03
     min_snr: 3
     notes: >-
-      Needs lunar or synthetic Fe-glass references (e.g. RELAB Apollo 17
-      orange glass 74220). Skipped automatically if none are in the library.
+      The package brings orange glass 74220 and 74002 and green glass 15401.
