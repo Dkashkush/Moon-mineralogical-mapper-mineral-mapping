@@ -12,12 +12,13 @@ For every material and every one of its diagnostic features:
    * **depth** – fitted band depth, ``b * reference depth``,
    * **sigma** – 1-sigma uncertainty of that depth from the fit residuals
      (an addition to Tetracorder, which reports no uncertainty),
-   * **fit x depth** – the score Tetracorder maps.
+   * **fit x depth** – the product Tetracorder maps (its ``fd`` image).
 
-Multi-feature materials combine features weighted by the reference's band
-depths (deeper, more diagnostic features count more). A material is detected
-in a pixel only if it passes its fit, depth, SNR and "absent feature" rules; in
-each group, the detected material with the highest fit x depth wins.
+Multi-feature materials combine features weighted by the area of the reference's
+bands, as in Tetracorder, unless the expert system sets the weights. A material is
+detected in a pixel only if it passes its fit, depth, SNR and "absent feature" rules.
+In each group the detected material with the **highest fit** wins: shape says *which*
+mineral it is, depth only says how strong its band is (Clark et al., 2003).
 """
 
 from __future__ import annotations
@@ -149,8 +150,7 @@ def resolve(expert: ExpertSystem, library: SpectralLibrary, wavelengths: np.ndar
             if len(feats) != len(mat.features):
                 reasons.append(library.names[li])
                 continue
-            depths = np.array([f.ref_depth for f in feats])
-            references.append(_Reference(mi, li, library.names[li], feats, depths / depths.sum()))
+            references.append(_Reference(mi, li, library.names[li], feats, _feature_weights(wl, mat, feats)))
         if not any(r.material == mi for r in references):
             skipped[mat.name] = ("matching spectra lack the diagnostic feature(s) (depth < "
                                  f"{expert.min_reference_depth}) or wavelength coverage: "
@@ -158,6 +158,18 @@ def resolve(expert: ExpertSystem, library: SpectralLibrary, wavelengths: np.ndar
     for name, why in skipped.items():
         warnings.warn(f"{name} will not be mapped: {why}", stacklevel=2)
     return ResolvedExpert(expert, wl, references, absent, skipped)
+
+
+def _feature_weights(wl: np.ndarray, mat: MaterialDef, feats: list[_Feature]) -> np.ndarray:
+    """Expert-system weights if given, otherwise each reference band's area below its continuum."""
+    if all(f.weight is not None for f in mat.features):
+        weights = np.array([f.weight for f in mat.features], float)
+    else:
+        weights = np.empty(len(feats))
+        for i, f in enumerate(feats):
+            x, y = wl[f.window], np.maximum(-f.ref_cr_minus_1, 0.0)
+            weights[i] = np.sum(0.5 * (y[1:] + y[:-1]) * np.diff(x))
+    return weights / weights.sum()
 
 
 def _match_references(library: SpectralLibrary, mat: MaterialDef) -> list[int]:
@@ -235,9 +247,9 @@ class IdentificationResult:
     sigma: np.ndarray  # (M, rows, cols) 1-sigma depth uncertainty
     fit_depth: np.ndarray  # (M, rows, cols) fit x depth where detected, else 0
     best_reference: np.ndarray  # (M, rows, cols) library index of best reference, -1 if none
-    group_class: np.ndarray  # (G, rows, cols) winning material index + 1, 0 = nothing detected
-    group_score: np.ndarray  # (G, rows, cols) winning fit x depth
-    group_margin: np.ndarray  # (G, rows, cols) (best - runner-up) / best; low = ambiguous
+    group_class: np.ndarray  # (G, rows, cols) material with the highest fit, index + 1; 0 = nothing detected
+    group_score: np.ndarray  # (G, rows, cols) fit x depth of that material
+    group_margin: np.ndarray  # (G, rows, cols) (best fit - runner-up's fit) / best fit; low = ambiguous
     reference_names: list[str] = field(default_factory=list)
 
     @property
@@ -285,7 +297,7 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
                 if rule.max_ratio is not None:
                     ratio_rules.append((a_depth, rule.max_ratio))
 
-            best_score = np.full(stop - start, -1.0)
+            best_rank = np.full(stop - start, -1.0)
             for ref in refs:
                 f_tot = np.zeros(stop - start)
                 d_tot = np.zeros(stop - start)
@@ -293,10 +305,11 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
                 feature_ok = np.ones(stop - start, bool)
                 for w, feat in zip(ref.weights, ref.features):
                     f, d, s = fit_feature(wl, block, feat)
-                    f_tot += w * f
-                    d_tot += w * d
-                    v_tot += (w * s) ** 2
                     feature_ok &= (d > 0) & (f >= feat.min_fit)
+                    if w > 0:  # a weight-0 feature must be present but does not count
+                        f_tot += w * f
+                        d_tot += w * d
+                        v_tot += (w * s) ** 2
                 s_tot = np.sqrt(v_tot)
                 score = f_tot * d_tot
                 with np.errstate(invalid="ignore", divide="ignore"):
@@ -306,10 +319,10 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
                 # Relative absence: the unwanted band must be weak compared with the diagnostic one
                 for a_depth, max_ratio in ratio_rules:
                     passes &= a_depth <= max_ratio * d_tot
-                # Rank references by score, preferring any that pass all rules
-                ranked = np.where(passes, score + 10.0, score)
-                better = ranked > best_score
-                best_score = np.where(better, ranked, best_score)
+                # The best-fitting reference represents the material; any that passes all rules goes first
+                rank = np.where(passes, f_tot + 10.0, f_tot)
+                better = rank > best_rank
+                best_rank = np.where(better, rank, best_rank)
                 sl = slice(start, stop)
                 fit[mi, sl] = np.where(better, f_tot, fit[mi, sl])
                 depth[mi, sl] = np.where(better, d_tot, depth[mi, sl])
@@ -319,7 +332,7 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         if progress:
             print(f"  identified {stop:,}/{n_pix:,} pixels", flush=True)
 
-    # Group decisions: highest fit x depth among detected materials
+    # Group decisions: highest fit among detected materials
     g_class = np.zeros((len(groups), n_pix), np.int16)
     g_score = np.zeros((len(groups), n_pix), np.float32)
     g_margin = np.zeros((len(groups), n_pix), np.float32)
@@ -327,13 +340,13 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         members = expert.materials_in(g)
         if not members:
             continue
-        scores = fd[members]
-        order = np.argsort(scores, axis=0)
-        top = np.take_along_axis(scores, order[-1:], axis=0)[0]
-        second = np.take_along_axis(scores, order[-2:-1], axis=0)[0] if len(members) > 1 else 0.0
+        fits = np.where(fd[members] > 0, fit[members], 0.0)
+        order = np.argsort(fits, axis=0)
+        top = np.take_along_axis(fits, order[-1:], axis=0)[0]
+        second = np.take_along_axis(fits, order[-2:-1], axis=0)[0] if len(members) > 1 else 0.0
         winner = np.asarray(members)[order[-1]]
         g_class[gi] = np.where(top > 0, winner + 1, 0)
-        g_score[gi] = top
+        g_score[gi] = np.where(top > 0, np.take_along_axis(fd, winner[None], axis=0)[0], 0.0)
         with np.errstate(invalid="ignore", divide="ignore"):
             g_margin[gi] = np.where(top > 0, (top - second) / top, 0.0)
 

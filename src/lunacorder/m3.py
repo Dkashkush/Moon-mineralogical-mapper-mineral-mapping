@@ -212,6 +212,17 @@ class M3Scene:
             lon = np.where(lon > 180, lon - 360, lon)
         return lon, lat
 
+    def read_elevation(self, rows: slice = slice(None), cols: slice = slice(None),
+                       reference_m: float = 1737400.0) -> np.ndarray:
+        """Surface elevation (m) above the 1737.4 km sphere, from the LOC radius band."""
+        if self.loc is None:
+            raise FileNotFoundError("No LOC file for this scene")
+        i_rad = _band_index(self.loc.band_names, ["rad"], 2)
+        radius = self.loc.read(rows, cols, mask_nodata=False)[:, :, i_rad].astype(np.float64)
+        if np.nanmedian(radius) < 1e4:  # kilometres
+            radius = radius * 1000.0
+        return radius - reference_m
+
     def read_geometry(self, rows: slice = slice(None), cols: slice = slice(None)) -> dict:
         """Return incidence, emission and phase angles (degrees) for the window."""
         if self.obs is None:

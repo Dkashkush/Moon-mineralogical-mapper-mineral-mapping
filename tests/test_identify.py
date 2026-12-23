@@ -115,6 +115,10 @@ def test_end_to_end_scene(tmp_path, library):
     assert np.all(groups[~valid][:, 0] == NODATA)
     assert np.all(groups[valid][:, 0] != NODATA)
 
+    for kind in ("samsid", "cem", "consensus"):
+        stack = EnviImage.open(out / f"m3g20090607t025544_v01_{kind}.img").read(mask_nodata=False)
+        assert np.all(stack[~valid] == NODATA) and np.all(stack[valid][:, 0] != NODATA), kind
+
     # SAM+SID on band-depth spectra: featureless pixels get no match, absorbing pixels do
     samsid = extras["ensemble"].samsid_material
     assert (samsid[(truth == 0) & valid] == 0).mean() > 0.95
@@ -176,3 +180,93 @@ def test_weak_pyroxene_is_not_called_spinel(resolved):
     spinel = names.index("Mg-spinel") + 1
     assert res.group_class[0, 0, 0] != spinel
     assert res.group_class[0, 0, 1] == spinel
+
+
+def _two_material_expert(**feature):
+    """Two materials in one group, told apart only by the width of the same 1 um band."""
+    band = {"name": "band", "left": [690, 760], "right": [1540, 1660], **feature}
+    return ExpertSystem.from_dict({
+        "name": "test", "wavelength_range_nm": [540, 2500], "groups": {"g": ""},
+        "materials": [{"name": n, "group": "g", "references": [f"^{n}$"], "features": [dict(band)],
+                       "min_fit": 0.5, "min_depth": 0.01} for n in ("Narrow", "Broad")]})
+
+
+def test_highest_fit_wins_not_the_largest_fit_times_depth():
+    """Tetracorder picks the best shape. Fit x depth favours narrow references: fitted to a broad
+    band they overshoot its depth, which can outweigh their poorer fit."""
+    from lunacorder.library import Spectrum
+
+    lab = np.arange(350.0, 2600.0, 1.0)
+    bands = {"Narrow": [(1050, 90, 0.3)], "Broad": [(1050, 130, 0.3)]}
+    lib = build_library([Spectrum(n, lab, absorbed(lab, b), "synthetic") for n, b in bands.items()],
+                        WL, fwhm_from_spacing(WL), required_range=(540, 2500))
+    resolved = resolve(_two_material_expert(), lib, WL, GOOD)
+    res = identify(absorbed(WL, [(1050, 130, 0.1)])[None, None], resolved)
+    narrow, broad = res.fit_depth[:, 0, 0]
+    assert narrow > broad  # the old rule would have chosen "Narrow"
+    assert res.fit[1, 0, 0] > res.fit[0, 0, 0]
+    assert res.group_class[0, 0, 0] == 2  # "Broad", the right answer
+    assert res.group_score[0, 0, 0] == pytest.approx(broad)
+    fits = res.fit[:, 0, 0]
+    assert res.group_margin[0, 0, 0] == pytest.approx((fits[1] - fits[0]) / fits[1], abs=1e-5)
+
+
+def test_weight_zero_band_must_be_present_but_does_not_choose_the_pyroxene(resolved):
+    names = [m.name for m in resolved.expert.materials]
+    lcp, hcp = names.index("Low-Ca pyroxene"), names.index("High-Ca pyroxene")
+    pixels = np.stack([
+        absorbed(WL, [(920, 90, 0.12), (2250, 220, 0.08)]),  # low-Ca 1 um band, 2 um band at the high-Ca position
+        absorbed(WL, [(1010, 100, 0.12), (1900, 200, 0.08)]),  # the reverse
+        absorbed(WL, [(920, 90, 0.12), (2000, 200, -0.03)]),  # no 2 um absorption at all
+    ])
+    res = identify(pixels[None], resolved)
+    assert list(res.group_class[0, 0, :2]) == [lcp + 1, hcp + 1]
+    assert res.depth[lcp, 0, 0] == pytest.approx(0.12, abs=0.015)  # depth is that of the 1 um band
+    assert not res.detected[[lcp, hcp], 0, 2].any()
+
+
+def test_default_weights_are_the_band_areas():
+    from lunacorder.library import Spectrum
+
+    lab = np.arange(350.0, 2600.0, 1.0)
+    ex = ExpertSystem.from_dict({
+        "name": "t", "wavelength_range_nm": [540, 2500], "groups": {"g": ""},
+        "materials": [{"name": "M", "group": "g", "references": ["^M$"], "min_fit": 0.5, "min_depth": 0.01,
+                       "features": [{"name": "a", "left": [690, 760], "right": [1290, 1450]},
+                                    {"name": "b", "left": [1450, 1620], "right": [2380, 2500]}]}]})
+    # equal depths, but the second band is twice as wide
+    ref = Spectrum("M", lab, absorbed(lab, [(1000, 80, 0.2), (2000, 160, 0.2)], slope=0.0), "synthetic")
+    lib = build_library([ref], WL, fwhm_from_spacing(WL), required_range=(540, 2500))
+    w = resolve(ex, lib, WL, GOOD).references[0].weights
+    assert w.sum() == pytest.approx(1.0)
+    assert w[1] / w[0] == pytest.approx(2.0, rel=0.1)
+
+
+def test_weights_must_be_given_for_all_features_or_none():
+    cfg = {"name": "t", "wavelength_range_nm": [540, 2500], "groups": {"g": ""},
+           "materials": [{"name": "M", "group": "g", "references": ["x"], "min_fit": 0.5, "min_depth": 0.01,
+                          "features": [{"name": "a", "left": [690, 760], "right": [1290, 1450], "weight": 1},
+                                       {"name": "b", "left": [1450, 1620], "right": [2380, 2500]}]}]}
+    with pytest.raises(ValueError, match="weight"):
+        ExpertSystem.from_dict(cfg)
+    cfg["materials"][0]["features"][1]["weight"] = 0
+    assert [f.weight for f in ExpertSystem.from_dict(cfg).materials[0].features] == [1.0, 0.0]
+    cfg["materials"][0]["features"][0]["weight"] = 0
+    with pytest.raises(ValueError, match="weight"):
+        ExpertSystem.from_dict(cfg)
+
+
+def test_ordinary_mature_soil_is_not_a_detection(resolved):
+    """Ground-truth corrected mature highland soil has a 3.4 % band near 960 nm and, in warm-period
+    data, a 2.5 % one near 2050 nm (M3 Archive SIS, Figure 2-24). It is everywhere, so it must not
+    be mapped as a mineral."""
+    rng = np.random.default_rng(2)
+    soil = np.array([absorbed(WL, [(960, 110, 0.034), (2050, 220, 0.025)], base=0.15)
+                     + rng.normal(0, 0.0007, len(WL)) for _ in range(300)])
+    res = identify(soil[None], resolved)
+    assert (res.group_class > 0).mean() < 0.01
+
+
+def test_missing_pixels_have_infinite_not_nan_uncertainty(resolved):
+    res = identify(np.full((1, 2, len(WL)), np.nan), resolved)
+    assert not np.isnan(res.sigma).any() and not res.detected.any()

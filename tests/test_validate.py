@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 import pytest
 
@@ -5,8 +7,16 @@ from lunacorder.expert import ExpertSystem
 from lunacorder.identify import identify, resolve
 from lunacorder.library import build_library
 from lunacorder.m3 import M3Scene, fwhm_from_spacing, m3_global_wavelengths
-from lunacorder.sites import APOLLO, Site
-from lunacorder.validate import distance_km, false_alarm_rate, locate, site_summary, site_window, threshold_sweep
+from lunacorder.sites import APOLLO, PYROXENES, Site
+from lunacorder.validate import (
+    distance_km,
+    false_alarm_rate,
+    locate,
+    site_summary,
+    site_window,
+    terrain_summary,
+    threshold_sweep,
+)
 from synthetic import BANDS, absorbed, lab_spectra, write_scene
 
 WL = m3_global_wavelengths()
@@ -29,6 +39,9 @@ def test_apollo_sites_are_plausible():
     assert set(APOLLO) == {f"apollo{n}" for n in (11, 12, 14, 15, 16, 17)}
     for s in APOLLO.values():
         assert -10 < s.lat < 30 and -30 < s.lon < 35
+        named = {*s.expect, *s.expect_any, *s.expect_absent, *([s.main_pyroxene] if s.main_pyroxene else [])}
+        assert named <= {m.name for m in ExpertSystem.builtin().materials}
+        assert not set(s.expect_absent) & {*s.expect, *s.expect_any}
 
 
 def test_locate_and_site_window(tmp_path):
@@ -55,13 +68,69 @@ def test_false_alarm_rate_is_low_for_featureless_nulls(resolved):
 def test_threshold_sweep_and_site_summary(resolved):
     pix = np.stack([absorbed(WL, BANDS["Augite_SYN3"], base=0.15), absorbed(WL, [], base=0.15)])
     res = identify(pix[None], resolved)
-    sweep = threshold_sweep(res, "High-Ca pyroxene")
+    sweep = threshold_sweep(res, "High-Ca pyroxene", rule_depth=0.055)
     assert sweep[0]["percent"] == pytest.approx(50.0)
+    assert 0.055 in {r["min_depth"] for r in sweep}  # the rule in use is one of the rows
     lat = np.array([[20.19, 20.19]])
     lon = np.array([[30.77, 30.772]])
     summ = site_summary(res, lon, lat, APOLLO["apollo17"], radius_km=1)
     checks = {c["material"]: c for c in summ["checks"]}
     assert checks["High-Ca pyroxene"]["pass"] and checks["Mg-spinel"]["pass"]
+
+
+def _pixels(resolved, *kinds):
+    """One row of pixels, 100 of each kind (a BANDS name or None), all within ~1 km of Apollo 17."""
+    rows = [absorbed(WL, BANDS[k] if k else [], base=0.15) for k in kinds for _ in range(100)]
+    n = len(rows)
+    return (identify(np.array(rows)[None], resolved),
+            np.linspace(30.76, 30.78, n)[None], np.full((1, n), 20.1908))
+
+
+def test_a_mineral_without_references_is_not_tested_rather_than_absent(resolved):
+    """v0.1.2 reported PASS for "no spinel" although spinel had been skipped for lack of a reference."""
+    res, lon, lat = _pixels(resolved, "Augite_SYN3")
+    summ = site_summary(res, lon, lat, APOLLO["apollo17"], radius_km=5, untested=["Mg-spinel"])
+    checks = {c["material"]: c for c in summ["checks"]}
+    assert checks["Mg-spinel"]["pass"] is None and not checks["Mg-spinel"]["tested"]
+    assert checks["Plagioclase"]["pass"] is True
+    missing = Site("x", 20.1908, 30.77, "", expect=("Ilmenite",))  # not in the expert system at all
+    assert site_summary(res, lon, lat, missing, radius_km=5)["checks"][0]["pass"] is None
+
+
+def test_a_few_pixels_are_not_a_detection(resolved):
+    res, lon, lat = _pixels(resolved, *["Augite_SYN3"] + [None] * 39)  # 2.5 % of the area
+    check = site_summary(res, lon, lat, APOLLO["apollo17"], radius_km=5)["checks"][0]
+    assert check["percent"] == pytest.approx(2.5) and check["pass"] is False
+    assert site_summary(res, lon, lat, APOLLO["apollo17"], radius_km=5, min_present=2)["checks"][0]["pass"]
+
+
+def test_either_pyroxene_and_main_pyroxene_checks(resolved):
+    res, lon, lat = _pixels(resolved, "Enstatite_SYN2", "Enstatite_SYN2", "Augite_SYN3", None)
+    either = Site("x", 20.1908, 30.77, "", expect_any=PYROXENES)
+    check = site_summary(res, lon, lat, either, radius_km=5)["checks"][0]
+    assert check["percent"] == pytest.approx(75.0) and check["pass"]
+    for main, share, ok in (("Low-Ca pyroxene", 66.7, True), ("High-Ca pyroxene", 33.3, False)):
+        check = site_summary(res, lon, lat, Site("x", 20.1908, 30.77, "", main_pyroxene=main), 5)["checks"][0]
+        assert check["percent"] == pytest.approx(share, abs=0.1) and check["pass"] is ok
+
+
+def test_plain_and_mountains_are_compared_by_elevation(resolved):
+    res, _, _ = _pixels(resolved, "Augite_SYN3", "Enstatite_SYN2", None)
+    height = np.repeat([-2600.0, -1200.0, -2000.0], 100)[None]  # valley floor, mountain, slope between them
+    dist = np.concatenate([np.linspace(0, 4, 100), np.linspace(6, 12, 100), np.linspace(4, 6, 100)])[None]
+    valid = np.ones((1, 300), bool)
+    t = terrain_summary(res, height, dist, valid)
+    assert t["site_elevation_m"] == pytest.approx(-2600)
+    assert t["plain"]["pixels"] == 100 and t["plain"]["high_ca_share"] == pytest.approx(100)
+    assert t["mountains"]["pixels"] == 100 and t["mountains"]["high_ca_share"] == pytest.approx(0)
+    assert t["pass"] is True
+    assert terrain_summary(res, np.zeros((1, 300)), dist, valid) is None  # no relief, nothing to compare
+
+
+def test_elevation_is_read_in_metres(tmp_path):
+    write_scene(tmp_path)  # synthetic LOC radius is 1737.4, i.e. in km
+    scene = M3Scene.from_folder(tmp_path, "m3g20090607t025544_v01")
+    np.testing.assert_allclose(scene.read_elevation(slice(0, 5)), 0.0, atol=0.1)
 
 
 def test_validate_site_end_to_end(tmp_path):
@@ -82,6 +151,9 @@ def test_validate_site_end_to_end(tmp_path):
                                half_lines=8, radius_km=0.5, figures=False, ensemble=False)
     assert all(c["pass"] for c in report["near_site"]["checks"])
     assert max(report["false_alarm_rate"].values()) < 0.02
-    assert (tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.md").exists()
+    text = (tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.md").read_text()
+    assert "ground-truth correction: warm-detector factors" in text
+    assert len(re.findall(r"\*\*\d+\.\d\*\*", text)) == len(report["threshold_sweep"])  # each rule in use is bold
+    assert "| High-Ca pyroxene | present |" in text and "| Fe-bearing glass | not mapped |" in text
     json.loads((tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.json").read_text())
     del sites.APOLLO["synthetic"]

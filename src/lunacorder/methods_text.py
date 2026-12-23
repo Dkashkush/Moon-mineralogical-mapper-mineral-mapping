@@ -13,6 +13,7 @@ def methods_paragraph(meta: dict, expert: ExpertSystem, library: SpectralLibrary
              f"emission > {meta['max_emission_deg']}°" if meta.get("max_emission_deg") is not None else None,
              f"phase > {meta['max_phase_deg']}°" if meta.get("max_phase_deg") is not None else None]
     masks = [m for m in masks if m]
+    state = meta.get("ground_truth_correction")
     mats = [m.name for m in expert.materials if m.name not in meta.get("skipped_materials", {})]
 
     text = [
@@ -23,6 +24,9 @@ def methods_paragraph(meta: dict, expert: ExpertSystem, library: SpectralLibrary
         f"{bands[0]:.0f} and {bands[-1]:.0f} nm were used; bands flagged in the product's bad-band list and "
         f"bands longward of 2500 nm, which retain residual thermal emission, were excluded."
         + (f" Pixels with {', '.join(masks)} were masked." if masks else "")
+        + (f" The M3 team's ground-truth correction for {state}-detector periods, which the archived files do "
+           "not include, was applied (M3 Archive SIS, section 2.5.4.1)." if state
+           else " The M3 team's ground-truth correction was not applied.")
         + (" Along-track detector stripes were removed by dividing each image column by per-band gains "
            "(the column's median spectral shape, each pixel normalised by its mean reflectance, relative "
            "to the median over all columns), estimated from "
@@ -38,8 +42,9 @@ def methods_paragraph(meta: dict, expert: ExpertSystem, library: SpectralLibrary
         "approach (Clark et al., 2003): for each diagnostic absorption a straight-line continuum was removed "
         "from both image and reference spectra, the reference feature was fitted to the image spectrum by "
         "least squares, and the fit (correlation), fitted band depth and its 1σ uncertainty were recorded. "
+        + _weights_sentence(expert, mats) +
         "Detections required minimum fit, depth and depth/σ thresholds and the absence of specified "
-        f"non-diagnostic bands (expert system '{expert.name}'); the material with the largest fit × depth "
+        f"non-diagnostic bands (expert system '{expert.name}'); the detected material with the highest fit "
         "was assigned to each pixel.",
     ]
     ens = meta.get("ensemble")
@@ -50,8 +55,9 @@ def methods_paragraph(meta: dict, expert: ExpertSystem, library: SpectralLibrary
         text += [
             "",
             "As independent checks, band-depth spectra (1 − continuum-removed reflectance)" + smooth
-            + ", computed identically for image and library spectra, were compared with every library "
-            f"spectrum using the Spectral Angle Mapper (threshold {s['sam_max_rad']} rad; Kruse et al., 1993) "
+            + ", computed identically for image and library spectra, were compared with every reference "
+            "spectrum of the mapped minerals using the Spectral Angle Mapper "
+            f"(threshold {s['sam_max_rad']} rad; Kruse et al., 1993) "
             f"and Spectral Information Divergence (threshold {s['sid_max']}; Chang, 2000), retaining matches "
             "where both selected the same spectrum. Reflectance spectra were unmixed with fully constrained "
             "linear spectral mixture analysis"
@@ -66,3 +72,18 @@ def methods_paragraph(meta: dict, expert: ExpertSystem, library: SpectralLibrary
         ]
     text += ["", "_Check every citation against the publisher's record before submission._", ""]
     return "\n".join(text)
+
+
+def _weights_sentence(expert: ExpertSystem, mapped: list[str]) -> str:
+    """How features were combined: by band area, with any weights the expert system sets."""
+    text = "Features were combined in proportion to the area of the reference's absorption"
+    ignored: dict[str, list[str]] = {}
+    for m in expert.materials:
+        for f in m.features:
+            if m.name in mapped and f.weight == 0:
+                ignored.setdefault(f.name.replace(" um ", " µm "), []).append(m.name)
+    if ignored:
+        text += ", except that " + "; ".join(
+            f"the {band} of {' and '.join(names)} had to be present but did not affect the match"
+            for band, names in ignored.items())
+    return text + ". "

@@ -53,6 +53,8 @@ def main(argv: list[str] | None = None) -> None:
     m.add_argument("--no-ensemble", action="store_true", help="skip SAM+SID, LSMA and CEM cross-checks")
     m.add_argument("--destripe", choices=["strip", "window", "none"], default="strip",
                    help="cross-track destriping: gains from the whole strip (default), the window, or off")
+    m.add_argument("--ground-truth", choices=["auto", "cold", "warm", "none"], default="auto",
+                   help="M3 ground-truth correction factors: by date (default), forced, or off")
     m.add_argument("--resolution-m", type=float, help="map-projected cell size (default: native)")
     m.add_argument("--no-geotiff", action="store_true")
     m.add_argument("--no-figures", action="store_true")
@@ -64,7 +66,7 @@ def main(argv: list[str] | None = None) -> None:
     v.add_argument("--library", required=True)
     v.add_argument("--site", required=True, choices=["apollo11", "apollo12", "apollo14", "apollo15",
                                                      "apollo16", "apollo17"])
-    v.add_argument("--half-lines", type=int, default=60)
+    v.add_argument("--half-lines", type=int, default=90)
     v.add_argument("--radius-km", type=float, default=3.0)
     v.add_argument("--out", required=True)
 
@@ -98,7 +100,8 @@ def main(argv: list[str] | None = None) -> None:
                            figures=not args.no_figures, resolution_m=args.resolution_m,
                            max_emission=args.max_emission, max_phase=args.max_phase,
                            ensemble=not args.no_ensemble,
-                           destripe=None if args.destripe == "none" else args.destripe)
+                           destripe=None if args.destripe == "none" else args.destripe,
+                           ground_truth=None if args.ground_truth == "none" else args.ground_truth)
 
 
 if __name__ == "__main__":

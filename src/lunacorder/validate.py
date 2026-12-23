@@ -7,6 +7,8 @@
 * :func:`threshold_sweep` – how the detected fraction changes with fit/depth thresholds.
 * :func:`site_summary` – detections within a radius of a ground-truth site, compared
   with what the returned samples say should (and should not) be there.
+* :func:`terrain_summary` – the same pyroxenes on the plain around a site and on the
+  mountains beside it. Both come from one strip, so calibration offsets largely cancel.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from scipy.signal import savgol_filter
 
 from .continuum import upper_hull
 from .identify import IdentificationResult, ResolvedExpert, identify
-from .sites import Site
+from .sites import PYROXENES, Site
 
 MOON_RADIUS_KM = 1737.4
 
@@ -84,20 +86,20 @@ def false_alarm_rate(cube: np.ndarray, resolved: ResolvedExpert, good: np.ndarra
     return {name: float(res.detected[i].mean()) for i, name in enumerate(res.material_names)}
 
 
-def threshold_sweep(result: IdentificationResult, material: str,
-                    depths=(0.02, 0.03, 0.04, 0.05), fits=(0.80, 0.85, 0.90, 0.95),
-                    min_snr: float = 3.0) -> list[dict]:
+def threshold_sweep(result: IdentificationResult, material: str, rule_depth: float = 0.03,
+                    fits=(0.80, 0.85, 0.90, 0.95), min_snr: float = 3.0) -> list[dict]:
     """Detected fraction of valid pixels for each (min_depth, min_fit) pair.
 
-    Recomputed from the best-reference fit/depth/sigma, so absent-band rules are not
-    re-applied; use it to see how sensitive the map is, not as a final count.
+    Depths run from half to 1.25 times ``rule_depth``, the threshold in use. Recomputed from
+    the best-reference fit/depth/sigma, so absent-band rules are not re-applied; use it to see
+    how sensitive the map is, not as a final count.
     """
     i = result.material_names.index(material)
     f, d = result.fit[i], result.depth[i]
     snr = result.snr()[i]
     valid = np.isfinite(result.sigma[i])
     rows = []
-    for md in depths:
+    for md in (round(k * rule_depth, 4) for k in (0.5, 0.75, 1.0, 1.25)):
         for mf in fits:
             det = valid & (f >= mf) & (d >= md) & (snr >= min_snr)
             rows.append({"min_depth": md, "min_fit": mf, "percent": 100.0 * det.sum() / max(valid.sum(), 1)})
@@ -105,18 +107,68 @@ def threshold_sweep(result: IdentificationResult, material: str,
 
 
 def site_summary(result: IdentificationResult, lon: np.ndarray, lat: np.ndarray, site: Site,
-                 radius_km: float = 3.0) -> dict:
-    """Detections within ``radius_km`` of a site, checked against the sample expectations."""
+                 radius_km: float = 3.0, untested=(), min_present: float = 5.0,
+                 max_absent: float = 1.0) -> dict:
+    """Detections within ``radius_km`` of a site, checked against the sample expectations.
+
+    A mineral counts as present if it wins at least ``min_present`` % of the pixels (a few noisy
+    pixels are not a detection) and as absent below ``max_absent`` %. ``untested`` names minerals
+    that were not mapped at all, e.g. because the library has no usable reference: their
+    "absence" proves nothing, so their check has ``pass = None``.
+    """
     near = distance_km(lat, lon, site.lat, site.lon) <= radius_km
     n = int(near.sum())
-    found = {name: 100.0 * float((result.detected[i] & near).sum()) / max(n, 1)
+    winner = np.zeros((len(result.material_names), *near.shape), bool)
+    for g in result.group_class:
+        for i in range(len(winner)):
+            winner[i] |= g == i + 1
+    found = {name: 100.0 * float((winner[i] & near).sum()) / max(n, 1)
              for i, name in enumerate(result.material_names)}
+    untested = set(untested) | (set((*site.expect, *site.expect_absent)) - set(found))
     checks = []
+
+    def add(label, expected, percent, ok, names):
+        tested = not all(m in untested for m in names)
+        checks.append({"material": label, "expected": expected, "percent": percent if tested else float("nan"),
+                       "tested": tested, "pass": bool(ok) if tested else None})
+
     for m in site.expect:
-        checks.append({"material": m, "expected": "present", "percent": found.get(m, float("nan")),
-                       "pass": found.get(m, 0.0) > 0.0})
+        add(m, "present", found.get(m, 0.0), found.get(m, 0.0) >= min_present, [m])
+    if site.expect_any:
+        total = sum(found.get(m, 0.0) for m in site.expect_any)
+        add(" or ".join(site.expect_any), "present", total, total >= min_present, site.expect_any)
+    if site.main_pyroxene:
+        rivals = [found.get(m, 0.0) for m in PYROXENES if m != site.main_pyroxene]
+        mine = found.get(site.main_pyroxene, 0.0)
+        share = 100.0 * mine / max(mine + sum(rivals), 1e-9)
+        add(f"{site.main_pyroxene}, share of pyroxene pixels", "more than half", share, share > 50.0,
+            [site.main_pyroxene])
     for m in site.expect_absent:
-        checks.append({"material": m, "expected": "absent", "percent": found.get(m, float("nan")),
-                       "pass": found.get(m, 0.0) < 1.0})
+        add(m, "absent", found.get(m, 0.0), found.get(m, 0.0) < max_absent, [m])
     return {"site": site.name, "radius_km": radius_km, "pixels": n, "percent_detected": found,
             "checks": checks}
+
+
+def terrain_summary(result: IdentificationResult, elevation_m: np.ndarray, dist_km: np.ndarray,
+                    valid: np.ndarray, plain_km: float = 5.0, plain_relief_m: float = 120.0,
+                    mountain_km: float = 15.0, mountain_rise_m: float = 800.0,
+                    min_pixels: int = 100) -> dict | None:
+    """Low-Ca and high-Ca pyroxene on the plain around the LM and on the mountains beside it.
+
+    Plain: within ``plain_km`` and ``plain_relief_m`` of the LM's elevation. Mountains: within
+    ``mountain_km`` and at least ``mountain_rise_m`` higher. Returns None without enough of both.
+    """
+    base = float(np.nanmedian(elevation_m[dist_km <= 1.5])) if (dist_km <= 1.5).any() else np.nan
+    zones = {"plain": valid & (dist_km <= plain_km) & (np.abs(elevation_m - base) < plain_relief_m),
+             "mountains": valid & (dist_km <= mountain_km) & (elevation_m > base + mountain_rise_m)}
+    if any(int(z.sum()) < min_pixels for z in zones.values()):
+        return None
+    out = {"site_elevation_m": base}
+    for key, zone in zones.items():
+        pct = {m: 100.0 * float(np.any(result.group_class[:, zone] == result.material_names.index(m) + 1,
+                                       axis=0).mean()) for m in PYROXENES}
+        total = sum(pct.values())
+        out[key] = {"pixels": int(zone.sum()), **pct,
+                    "high_ca_share": 100.0 * pct["High-Ca pyroxene"] / total if total else float("nan")}
+    out["pass"] = bool(out["plain"]["high_ca_share"] > out["mountains"]["high_ca_share"])
+    return out

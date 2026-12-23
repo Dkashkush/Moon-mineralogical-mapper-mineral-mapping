@@ -23,6 +23,7 @@ YAML layout::
           - name: 1 um composite band
             left: [690, 760]               # continuum interval (nm)
             right: [1540, 1660]
+            weight: 1                      # optional; default = area of the reference's band
         absent:                            # features that must NOT be present
           - name: 2 um pyroxene band
             left: [1540, 1660]
@@ -49,6 +50,9 @@ class FeatureDef:
     left: tuple[float, float]
     right: tuple[float, float]
     min_fit: float = 0.0
+    # Share of this feature in the material's fit and depth. None = the area of the reference's
+    # own band (Tetracorder's rule). 0 = the band must be present but does not affect the match.
+    weight: float | None = None
 
 
 @dataclass
@@ -106,13 +110,17 @@ class ExpertSystem:
                 raise ValueError(f"Material {m['name']} uses undefined group {m['group']}")
             if not m.get("features"):
                 raise ValueError(f"Material {m['name']} needs at least one feature")
+            weights = [f.get("weight") for f in m["features"]]
+            if any(w is not None for w in weights) and (None in weights or min(weights) < 0 or sum(weights) <= 0):
+                raise ValueError(f"Material {m['name']}: give every feature a weight >= 0 (not all 0), or none")
             materials.append(MaterialDef(
                 name=m["name"],
                 group=m["group"],
                 references=list(m["references"]),
                 exclude=list(m.get("exclude", [])),
                 features=[FeatureDef(name=f["name"], left=_pair(f["left"]), right=_pair(f["right"]),
-                                     min_fit=float(f.get("min_fit", 0.0)))
+                                     min_fit=float(f.get("min_fit", 0.0)),
+                                     weight=float(f["weight"]) if "weight" in f else None)
                           for f in m["features"]],
                 absent=[AbsentDef(name=a["name"], left=_pair(a["left"]), right=_pair(a["right"]),
                                   max_depth=float(a["max_depth"]),

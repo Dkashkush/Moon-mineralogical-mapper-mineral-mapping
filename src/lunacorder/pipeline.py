@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__, products
+from .calibration import detector_state, ground_truth_factors
 from .envi import EnviImage
 from .expert import ExpertSystem
 from .identify import identify, resolve
@@ -72,7 +73,8 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
               max_incidence: float | None = 85.0, map_project: bool = True,
               figures: bool = True, resolution_m: float | None = None,
               max_emission: float | None = None, max_phase: float | None = None,
-              ensemble: bool = True, ensemble_settings=None, destripe: str | None = "strip"):
+              ensemble: bool = True, ensemble_settings=None, destripe: str | None = "strip",
+              ground_truth: str | None = "auto"):
     """Identify minerals in (a window of) an M3 scene and write all products.
 
     ``ensemble`` also runs SAM + SID, LSMA and CEM and cross-checks them against
@@ -81,6 +83,11 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
     ``destripe`` removes along-track detector-column stripes: ``"strip"`` estimates the
     column gains from ~1,000 lines spread over the whole strip, ``"window"`` from the
     window being mapped, ``None`` disables it.
+
+    ``ground_truth`` applies the M3 team's ground-truth correction, which the PDS files do not
+    include (see :mod:`lunacorder.calibration`): ``"auto"`` picks the cold- or warm-detector
+    factors from the scene's date, ``"cold"``/``"warm"`` force one, ``None`` skips it. The
+    built-in thresholds assume it is on.
     """
     t0 = time.time()
     outdir = Path(outdir)
@@ -107,6 +114,18 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
         cube = apply_destripe(cube, gains)
         print(f"Destriped ({destripe}): column gains {np.percentile(gains[:, good], 1):.3f}-"
               f"{np.percentile(gains[:, good], 99):.3f}")
+    state = detector_state(scene_id) if ground_truth == "auto" else ground_truth
+    if state is not None and len(wl) != 85:
+        print(f"No ground-truth correction: the factors are for 85-band global mode, this scene has {len(wl)} bands")
+        state = None
+    elif state is None and ground_truth == "auto":
+        print("No ground-truth correction: the scene's date is outside the M3 cold/warm periods")
+    if state is not None:
+        cube = (cube * ground_truth_factors(state, wl)).astype(np.float32)
+        print(f"Ground-truth correction applied ({state}-detector factors)")
+        if state == "cold":
+            print("  Note: cold-period data lack part of the real 2 um band, so pyroxene is under-detected and "
+                  "the low-Ca/high-Ca label is less reliable. Prefer a warm-period strip if one covers the area.")
     valid = np.all(np.isfinite(cube[..., good]), axis=-1)
     masks = {"incidence": max_incidence, "emission": max_emission, "phase": max_phase}
     if scene.obs is not None and any(v is not None for v in masks.values()):
@@ -130,7 +149,7 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
         from .ensemble import run_ensemble, write_crosscheck
 
         ens = run_ensemble(cube, wl, good, lib, resolved, result, ensemble_settings)
-        products.write_ensemble_products(ens, outdir, prefix)
+        products.write_ensemble_products(ens, outdir, prefix, valid)
         write_crosscheck(result, ens, outdir / f"{prefix}_crosscheck.csv")
     lon = lat = None
     if scene.loc is not None:
@@ -164,6 +183,7 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
         "max_emission_deg": max_emission,
         "max_phase_deg": max_phase,
         "destripe": destripe,
+        "ground_truth_correction": state,
         "valid_pixels": int(valid.sum()),
         "ensemble": None if ens is None else {
             "settings": vars(ens.settings),
@@ -182,7 +202,7 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
     (outdir / f"{prefix}_methods.md").write_text(methods_paragraph(meta, expert, lib))
     print(f"Done in {meta['runtime_s']} s. Products in {outdir}")
     return result, {"cube": cube, "valid": valid, "lon": lon, "lat": lat, "params": params,
-                    "resolved": resolved, "library": lib, "ensemble": ens}
+                    "resolved": resolved, "library": lib, "ensemble": ens, "ground_truth_correction": state}
 
 
 def _plot_parameters(params: dict, path: Path):
@@ -205,15 +225,16 @@ def _plot_parameters(params: dict, path: Path):
 
 
 def validate_site(folder: str | Path, scene_id: str, library: str | Path | SpectralLibrary, site: str,
-                  outdir: str | Path, half_lines: int = 60, radius_km: float = 3.0, **map_kwargs) -> dict:
+                  outdir: str | Path, half_lines: int = 90, radius_km: float = 3.0, **map_kwargs) -> dict:
     """Map the area around a ground-truth site and write a validation report.
 
     The report combines: detections near the site vs. what the returned samples say
-    should and should not be there; the false-alarm rate on featureless nulls; and
-    a threshold sweep for every material, so reviewers can see how robust the map is.
+    should and should not be there; where the site has relief, the plain vs. the mountains;
+    the false-alarm rate on featureless nulls; and a threshold sweep for every material, so
+    reviewers can see how robust the map is.
     """
     from .sites import APOLLO
-    from .validate import false_alarm_rate, site_summary, site_window, threshold_sweep
+    from .validate import distance_km, false_alarm_rate, site_summary, site_window, terrain_summary, threshold_sweep
 
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -224,14 +245,27 @@ def validate_site(folder: str | Path, scene_id: str, library: str | Path | Spect
           f"({where['distance_km']:.2f} km from the LM, pixel {where['pixel_km']:.2f} km)")
     result, extras = map_scene(folder, scene_id, library, outdir, rows=rows, **map_kwargs)
     resolved, good = extras["resolved"], scene.good_bands(extras["resolved"].expert.wavelength_range_nm)
+    cols = map_kwargs.get("cols", slice(None))
 
+    terrain = None
+    if target.plain_and_mountains:
+        dist = distance_km(extras["lat"], extras["lon"], target.lat, target.lon)
+        terrain = terrain_summary(result, scene.read_elevation(rows, cols), dist, extras["valid"])
     report = {
+        "scene": scene_id,
+        "lunacorder_version": __version__,
+        "expert_system": resolved.expert.name,
+        "ground_truth_correction": extras["ground_truth_correction"],
         "site": where,
         "rows": [rows.start, rows.stop],
-        "near_site": site_summary(result, extras["lon"], extras["lat"], target, radius_km),
+        "near_site": site_summary(result, extras["lon"], extras["lat"], target, radius_km,
+                                  untested=resolved.skipped),
+        "plain_vs_mountains": terrain,
         "false_alarm_rate": false_alarm_rate(extras["cube"], resolved, good),
-        "threshold_sweep": {m: threshold_sweep(result, m) for m in result.material_names
-                            if resolved.references_for(result.material_names.index(m))},
+        "rules": {m.name: {"min_depth": m.min_depth, "min_fit": m.min_fit} for m in resolved.expert.materials},
+        "threshold_sweep": {m.name: threshold_sweep(result, m.name, m.min_depth)
+                            for i, m in enumerate(resolved.expert.materials) if resolved.references_for(i)},
+        "not_mapped": resolved.skipped,
         "sample_notes": target.notes,
     }
     (outdir / f"{scene_id}_{site}_validation.json").write_text(json.dumps(report, indent=2))
@@ -241,25 +275,54 @@ def validate_site(folder: str | Path, scene_id: str, library: str | Path | Spect
 
 
 def _validation_markdown(report: dict, site) -> str:
-    near = report["near_site"]
+    near, state = report["near_site"], report["ground_truth_correction"]
     lines = [f"# Validation at {site.name} ({site.setting})", "",
+             f"Scene {report['scene']}, lunacorder {report['lunacorder_version']}, rules "
+             f"'{report['expert_system']}', ground-truth correction: "
+             + (f"{state}-detector factors." if state else "not applied."), "",
              f"Closest pixel {report['site']['distance_km']:.2f} km from the LM; "
-             f"{near['pixels']} pixels within {near['radius_km']} km.", "",
-             "## Against the returned samples", "", "| Material | Expected | Detected within radius | Result |",
-             "|---|---|---|---|"]
+             f"{near['pixels']} pixels within {near['radius_km']} km.", ""]
+    if state == "cold":
+        lines += ["> Cold-period strip: part of the real 2 um band is missing from these data, so pyroxene is "
+                  "under-detected and the low-Ca/high-Ca label is less reliable. A warm-period strip "
+                  "is a better test.", ""]
+    lines += ["## Against the returned samples", "", "| Material | Expected | Found within radius | Result |",
+              "|---|---|---|---|"]
     for c in near["checks"]:
-        lines.append(f"| {c['material']} | {c['expected']} | {c['percent']:.1f} % | "
-                     f"{'PASS' if c['pass'] else 'FAIL'} |")
-    lines += ["", f"Sample notes: {site.notes}", "", "## False-alarm rate (featureless nulls)", "",
+        found = f"{c['percent']:.1f} %" if c["tested"] else "-"
+        lines.append(f"| {c['material']} | {c['expected']} | {found} | {_verdict(c['pass'])} |")
+    if any(not c["tested"] for c in near["checks"]):
+        lines += ["", "NOT TESTED: the library has no usable reference for that mineral, so the map "
+                      "could not have shown it."]
+    lines += ["", f"Sample notes: {site.notes}", ""]
+    terrain = report["plain_vs_mountains"]
+    if terrain:
+        lines += ["## Mare plain against the mountains beside it", "",
+                  "| Terrain | Pixels | High-Ca pyroxene | Low-Ca pyroxene | High-Ca share |", "|---|---|---|---|---|"]
+        for key in ("plain", "mountains"):
+            z = terrain[key]
+            lines.append(f"| {key} | {z['pixels']} | {z['High-Ca pyroxene']:.1f} % | "
+                         f"{z['Low-Ca pyroxene']:.1f} % | {z['high_ca_share']:.0f} % |")
+        lines += ["", f"High-Ca share is higher on the plain than on the mountains: {_verdict(terrain['pass'])}", ""]
+    lines += ["## False-alarm rate (featureless nulls)", "",
               "| Material | False alarms |", "|---|---|"]
-    lines += [f"| {m} | {100 * v:.2f} % |" for m, v in report["false_alarm_rate"].items()]
-    lines += ["", "## Threshold sensitivity (percent of valid pixels detected)", ""]
+    lines += [f"| {m} | {'not mapped' if m in report['not_mapped'] else f'{100 * v:.2f} %'} |"
+              for m, v in report["false_alarm_rate"].items()]
+    lines += ["", "## Threshold sensitivity (percent of valid pixels detected)", "",
+              "Bold: the rule in use.", ""]
     for m, rows in report["threshold_sweep"].items():
+        rule = report["rules"][m]
         fits = sorted({r["min_fit"] for r in rows})
         lines += [f"**{m}**", "", "| min depth \\ min fit | " + " | ".join(f"{f:.2f}" for f in fits) + " |",
                   "|---" * (len(fits) + 1) + "|"]
         for d in sorted({r["min_depth"] for r in rows}):
             vals = [next(r["percent"] for r in rows if r["min_depth"] == d and r["min_fit"] == f) for f in fits]
-            lines.append(f"| {d:.2f} | " + " | ".join(f"{v:.1f}" for v in vals) + " |")
+            used = [abs(d - rule["min_depth"]) < 1e-9 and abs(f - rule["min_fit"]) < 1e-9 for f in fits]
+            lines.append(f"| {d:.3f} | " + " | ".join(f"**{v:.1f}**" if u else f"{v:.1f}"
+                                                      for v, u in zip(vals, used)) + " |")
         lines.append("")
     return "\n".join(lines)
+
+
+def _verdict(ok: bool | None) -> str:
+    return "NOT TESTED" if ok is None else "PASS" if ok else "FAIL"

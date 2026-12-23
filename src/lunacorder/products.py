@@ -201,26 +201,28 @@ def write_map_products(result: IdentificationResult, lon: np.ndarray, lat: np.nd
     return written
 
 
-def write_ensemble_products(ens, outdir: str | Path, prefix: str) -> list[Path]:
-    """ENVI stacks (image geometry) for SAM/SID, LSMA, CEM and the consensus count."""
+def write_ensemble_products(ens, outdir: str | Path, prefix: str, valid: np.ndarray | None = None) -> list[Path]:
+    """ENVI stacks (image geometry) for SAM/SID, LSMA, CEM and the consensus count.
+
+    Pixels outside ``valid`` are NODATA, as in :func:`write_image_products`.
+    """
     outdir = Path(outdir)
+
+    def write(kind: str, bands, names: list[str], **kwargs) -> Path:
+        stack = np.stack([np.asarray(b, dtype=np.float32) for b in bands])
+        return write_envi(outdir / f"{prefix}_{kind}.img", _clean(np.moveaxis(mask_invalid(stack, valid), 0, -1)),
+                          band_names=names, nodata=NODATA, **kwargs)
+
     written = [
-        write_envi(outdir / f"{prefix}_samsid.img",
-                   _clean(np.dstack([ens.samsid_material.astype(np.float32), ens.sam_spectrum.astype(np.float32),
-                                     ens.sam_angle, ens.sid_value])),
-                   band_names=["SAM+SID agreed material", "SAM best library row", "SAM angle (rad)", "SID"],
-                   nodata=NODATA,
-                   extra={"class names": "{none, " + ", ".join(ens.material_names) + "}"}),
-        write_envi(outdir / f"{prefix}_cem.img", _clean(np.moveaxis(ens.cem_score, 0, -1)),
-                   band_names=ens.material_names, nodata=NODATA),
-        write_envi(outdir / f"{prefix}_consensus.img", ens.consensus.astype(np.float32),
-                   band_names=["methods agreeing with feature fit (0-3)"]),
+        write("samsid", [ens.samsid_material, ens.sam_spectrum, ens.sam_angle, ens.sid_value],
+              ["SAM+SID agreed material", "SAM best library row", "SAM angle (rad)", "SID"],
+              extra={"class names": "{none, " + ", ".join(ens.material_names) + "}"}),
+        write("cem", ens.cem_score, ens.material_names),
+        write("consensus", [ens.consensus], ["methods agreeing with feature fit (0-3)"]),
     ]
     if ens.lsma_fractions is not None:
         names = [*ens.endmember_names, "shade"] if ens.settings.lsma_shade else list(ens.endmember_names)
-        written.append(write_envi(outdir / f"{prefix}_lsma.img",
-                                  _clean(np.dstack([*ens.lsma_fractions, ens.lsma_rmse])),
-                                  band_names=[*names, "RMSE"], nodata=NODATA))
+        written.append(write("lsma", [*ens.lsma_fractions, ens.lsma_rmse], [*names, "RMSE"]))
     return written
 
 

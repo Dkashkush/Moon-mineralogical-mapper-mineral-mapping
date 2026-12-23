@@ -116,15 +116,20 @@ def test_expert_reference_patterns_on_real_splib07a_names():
              "Hypersthene_PYX02.a_12um_BECKc_AREF", "Pigeonite_HS199.3B_BECKc_AREF",
              "Augite_WS592_Pyroxene_BECKb_AREF", "Diopside_HS15.3B_Pyroxene_BECKc_AREF",
              "Anorthite_HS349.3B_Plagio_BECKc_AREF", "Fiberglass_GDS335_Wh_Roofing_ASDFRa_AREF",
-             "Chromite_HS281.1B_ASDFRc_AREF", "Synthetic Mg-spinel sintered 1350C [c1sp03]"]
+             "Chromite_HS281.1B_ASDFRc_AREF", "Synthetic Mg-spinel sintered 1350C [c1sp03]",
+             # lunar samples, named as in the RELAB labels
+             "76015 Xt95+Gl05 [c1lx01]", "67701,185 45-90 um [cfls67]", "60019,215 Clast F [c8ls08]",
+             "Lunar 24 soil 24085,12 <45 um (wet-sieved) [cdlu01]",
+             # mostly glass, very fine soil and other clasts: not pyroxene references
+             "76015 Xt05+Gl95 [c1lx02]", "67701,199 <20 um [chls67]", "60019,215 Clast G6 [cg6l15]"]
     lib = SpectralLibrary(names=names, wavelengths=np.zeros(1), spectra=np.zeros((len(names), 1)))
     ex = ExpertSystem.builtin()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         got = {m.name: [names[i] for i in _match_references(lib, m)] for m in ex.materials}
     assert got["Olivine"] == names[:2]
-    assert got["Low-Ca pyroxene"] == names[4:6]
-    assert got["High-Ca pyroxene"] == names[6:8]
+    assert sorted(got["Low-Ca pyroxene"]) == sorted([names[4], *names[12:15]])  # no pigeonite
+    assert sorted(got["High-Ca pyroxene"]) == sorted([names[6], names[15]])  # no diopside
     assert got["Plagioclase"] == [names[8]]
     assert got["Mg-spinel"] == [names[11]]
     assert got["Fe-bearing glass"] == []

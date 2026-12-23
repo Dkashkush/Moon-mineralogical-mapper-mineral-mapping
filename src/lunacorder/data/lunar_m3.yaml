@@ -9,7 +9,7 @@
 #
 # Key spectroscopy (see docs/METHOD.md for full references):
 #   Olivine      – broad composite 1.05 um band, no 2 um band (Burns 1993; Sunshine & Pieters 1998)
-#   Pyroxenes    – paired bands; LCP ~0.90-0.93 & ~1.9 um, HCP ~0.97-1.05 & ~2.2-2.3 um
+#   Pyroxenes    – paired bands; LCP ~0.90-0.94 & ~1.9 um, HCP ~0.97-1.04 & ~2.1-2.3 um
 #                  (Adams 1974; Cloutis & Gaffey 1991; Klima et al. 2011)
 #   Plagioclase  – Fe2+ band near 1.25 um, detectable when mafics are scarce
 #                  (Ohtake et al. 2009; Cheek et al. 2013)
@@ -18,10 +18,25 @@
 #
 # Windows below are chosen for M3 global mode: 40 nm sampling below 701 nm, 20 nm from
 # 730 to 1549 nm and 40 nm beyond, with 540-2500 nm usable (bands 1-2 and thermally
-# affected bands >2.5 um excluded). Pyroxenes share identical windows so their
-# fit x depth scores compete on equal terms; band position is resolved by shape.
+# affected bands >2.5 um excluded).
+#
+# v0.3 was set from laboratory spectra and warm-period M3 data over the Apollo 17 landing
+# site, where v0.2 found no high-Ca pyroxene on a valley floor made of high-Ca basalt
+# (docs/VALIDATION.md has the test of each change on its own):
+#   * The 1 um band decides between low-Ca and high-Ca pyroxene; the 2 um band must be there
+#     but has weight 0. M3's calibration leaves false 2 um absorption in warm-period data and
+#     removes real absorption in cold-period data, so its centre is not reliable in soils.
+#     This was the main fix.
+#   * Thresholds assume ground-truth corrected reflectance (map_scene's default). Corrected
+#     average mature highland soil has a 3.4 % deep 1 um band (Apollo 16 soil 62231), so 1 um
+#     minerals must be at least 5.5 % deep: that soil plus about 2 %, the size of the
+#     correction itself. Fit must be at least 0.90.
+#   * Returned lunar samples were added as pyroxene references. Their bands are closer to
+#     lunar soil than those of terrestrial minerals.
+#   * Pigeonite was removed from the low-Ca references; it labelled 19-31 % of the same
+#     valley floor low-Ca pyroxene.
 
-name: lunar-m3-v0.2
+name: lunar-m3-v0.3
 wavelength_range_nm: [540, 2500]
 min_reference_depth: 0.02   # a reference must show each diagnostic feature at least 2 % deep
 
@@ -43,42 +58,50 @@ materials:
         left: [1540, 1660]
         right: [2380, 2500]
         max_depth: 0.03
-    min_fit: 0.85
-    min_depth: 0.03
+    min_fit: 0.90
+    min_depth: 0.055
     min_snr: 3
 
   - name: Low-Ca pyroxene
     group: mafic
     color: "#377eb8"
-    references: ["^Enstatite", "^Bronzite", "^Hypersthene", "^Orthopyroxene", "^Pigeonite"]
+    # Lunar samples with low-Ca pyroxene as the main mafic mineral: Apollo 17 massif rock 76015,
+    # Apollo 16 North Ray soil 67701 and breccia clast 60019 (1 um bands at 931-942 nm).
+    # Not pigeonite: its band (953-1030 nm in splib07a) overlaps both pyroxene groups.
+    references: ["^Enstatite", "^Bronzite", "^Hypersthene", "^Orthopyroxene",
+                 "76015 Xt9", "^67701,18", "60019,215 Clast F"]
     features:
       - name: 1 um band
         left: [690, 760]
         right: [1290, 1450]
+        weight: 1
       - name: 2 um band
         left: [1450, 1620]
         right: [2380, 2500]
-    min_fit: 0.85
-    min_depth: 0.03
+        weight: 0          # must be present; not reliable enough in M3 to choose LCP or HCP
+    min_fit: 0.90
+    min_depth: 0.055
     min_snr: 3
 
   - name: High-Ca pyroxene
     group: mafic
-    color: "#7570b3"
-    references: ["^Augite", "^Diopside", "^Hedenbergite", "^Clinopyroxene"]
+    color: "#e41a1c"
+    # Luna 24 mare soil 24085 (1 um band at 985-999 nm) and terrestrial augite (1017-1028 nm).
+    # Diopside (1043-1071 nm) and hedenbergite (1074-1186 nm) are left out: their bands lie beyond
+    # those of lunar mare pyroxene, and at Apollo 17 diopside changed nothing.
+    references: ["24085", "^Augite"]
     features:
       - name: 1 um band
         left: [690, 760]
         right: [1290, 1450]
+        weight: 1
       - name: 2 um band
         left: [1450, 1620]
         right: [2380, 2500]
-    min_fit: 0.85
-    min_depth: 0.03
+        weight: 0
+    min_fit: 0.90
+    min_depth: 0.055
     min_snr: 3
-    notes: >-
-      The HCP 2 um band often extends beyond 2.5 um, so its right continuum is
-      inside the band; depths are therefore lower bounds.
 
   - name: Plagioclase
     group: mafic
@@ -136,8 +159,8 @@ materials:
       - name: 2 um band
         left: [1540, 1660]
         right: [2380, 2500]
-    min_fit: 0.85
-    min_depth: 0.03
+    min_fit: 0.90
+    min_depth: 0.045          # average of the 1 and 2 um bands; mature highland soil has ~0.03
     min_snr: 3
     notes: >-
       Needs lunar or synthetic Fe-glass references (e.g. RELAB Apollo 17
