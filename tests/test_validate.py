@@ -3,6 +3,8 @@ import re
 import numpy as np
 import pytest
 
+from lunacorder.archive import archive_urls
+from lunacorder.calibration import detector_state
 from lunacorder.expert import ExpertSystem
 from lunacorder.identify import identify, resolve
 from lunacorder.library import build_library
@@ -42,6 +44,7 @@ def test_apollo_sites_are_plausible():
         named = {*s.expect, *s.expect_any, *s.expect_absent, *([s.main_pyroxene] if s.main_pyroxene else [])}
         assert named <= {m.name for m in ExpertSystem.builtin().materials}
         assert not set(s.expect_absent) & {*s.expect, *s.expect_any}
+        assert s.strips and all(detector_state(x) == "warm" and len(archive_urls(x)) == 6 for x in s.strips)
 
 
 def test_locate_and_site_window(tmp_path):
@@ -63,6 +66,26 @@ def test_false_alarm_rate_is_low_for_featureless_nulls(resolved):
                     for k in BANDS for _ in range(40)])
     rates = false_alarm_rate(pix[None], resolved, GOOD, n=200)
     assert max(rates.values()) < 0.02
+
+
+def test_unclear_names_are_counted(resolved, tmp_path):
+    """The report and the summary table say how many names have a runner-up that fits almost as well."""
+    import csv
+
+    from lunacorder.products import write_summary
+
+    borderline, clear = (absorbed(WL, [(c, 110, 0.10), (2080, 210, 0.08)], base=0.15) for c in (961, 994))
+    res = identify(np.stack([borderline, clear, absorbed(WL, [], base=0.15)])[None], resolved)
+    assert res.group_margin[0, 0, 0] < 0.03 < res.group_margin[0, 0, 1]
+    lon, lat = np.full((1, 3), 30.77), np.full((1, 3), 20.19)
+    assert site_summary(res, lon, lat, APOLLO["apollo17"], radius_km=1)["percent_clear"] == pytest.approx(50.0)
+    nothing = identify(absorbed(WL, [], base=0.15)[None, None], resolved)
+    assert site_summary(nothing, lon[:, :1], lat[:, :1], APOLLO["apollo17"], radius_km=1)["percent_clear"] is None
+    with open(write_summary(res, tmp_path / "s.csv")) as fh:
+        rows = {r["material"]: r for r in csv.DictReader(fh)}
+    named = [r for r in rows.values() if int(r["pixels_as_group_winner"])]
+    assert sum(float(r["percent_name_clear"]) * int(r["pixels_as_group_winner"]) for r in named) == pytest.approx(100.0)
+    assert rows["Olivine"]["percent_name_clear"] == ""
 
 
 def test_threshold_sweep_and_site_summary(resolved):
@@ -126,6 +149,17 @@ def test_plain_and_mountains_are_compared_by_elevation(resolved):
     assert t["pass"] is True
     assert terrain_summary(res, np.zeros((1, 300)), dist, valid) is None  # no relief, nothing to compare
 
+    # A tiny or empty difference must not count as a pass
+    def verdict(plain_hcp, mountain_hcp, detected=100):
+        kinds = [np.where(np.arange(100) < n, "Augite_SYN3", "Enstatite_SYN2") for n in (plain_hcp, mountain_hcp)]
+        rows = [absorbed(WL, BANDS[k] if i < detected else [], base=0.15) for ks in kinds for i, k in enumerate(ks)]
+        r = identify(np.array(rows)[None], resolved)
+        return terrain_summary(r, height[:, :200], dist[:, :200], valid[:, :200])["pass"]
+
+    assert verdict(80, 20) is True
+    assert verdict(12, 0) is False
+    assert verdict(100, 0, detected=3) is None
+
 
 def test_elevation_is_read_in_metres(tmp_path):
     write_scene(tmp_path)  # synthetic LOC radius is 1737.4, i.e. in km
@@ -148,11 +182,13 @@ def test_validate_site_end_to_end(tmp_path):
     lib = build_library(lab_spectra(), WL, fwhm_from_spacing(WL), required_range=(540, 2500))
     with pytest.warns(UserWarning):
         report = validate_site(tmp_path / "M3", "m3g20090607t025544_v01", lib, "synthetic", tmp_path / "out",
-                               half_lines=8, radius_km=0.5, figures=False, ensemble=False)
+                               half_lines=8, radius_km=0.5, ensemble=False)
+    assert (tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation_map.png").stat().st_size > 10_000
     assert all(c["pass"] for c in report["near_site"]["checks"])
     assert max(report["false_alarm_rate"].values()) < 0.02
     text = (tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.md").read_text()
     assert "ground-truth correction: warm-detector factors" in text
+    assert "> Positions may be off by 1-4 km" in text  # a June 2009 scene
     assert len(re.findall(r"\*\*\d+\.\d\*\*", text)) == len(report["threshold_sweep"])  # each rule in use is bold
     assert "| High-Ca pyroxene | present |" in text and "| Fe-bearing glass | not mapped |" in text
     json.loads((tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.json").read_text())

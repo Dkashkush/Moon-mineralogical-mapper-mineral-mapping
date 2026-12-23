@@ -17,7 +17,7 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 from .continuum import upper_hull
-from .identify import IdentificationResult, ResolvedExpert, identify
+from .identify import CLEAR_MARGIN, IdentificationResult, ResolvedExpert, identify
 from .sites import PYROXENES, Site
 
 MOON_RADIUS_KM = 1737.4
@@ -115,6 +115,9 @@ def site_summary(result: IdentificationResult, lon: np.ndarray, lat: np.ndarray,
     pixels are not a detection) and as absent below ``max_absent`` %. ``untested`` names minerals
     that were not mapped at all, e.g. because the library has no usable reference: their
     "absence" proves nothing, so their check has ``pass = None``.
+
+    ``percent_clear`` is the share of the named pixels whose margin is at least
+    :data:`lunacorder.identify.CLEAR_MARGIN` (None if no pixel is named).
     """
     near = distance_km(lat, lon, site.lat, site.lon) <= radius_km
     n = int(near.sum())
@@ -145,18 +148,24 @@ def site_summary(result: IdentificationResult, lon: np.ndarray, lat: np.ndarray,
             [site.main_pyroxene])
     for m in site.expect_absent:
         add(m, "absent", found.get(m, 0.0), found.get(m, 0.0) < max_absent, [m])
+    named = (result.group_class > 0) & near
+    clear = 100.0 * float((result.group_margin[named] >= CLEAR_MARGIN).mean()) if named.any() else None
     return {"site": site.name, "radius_km": radius_km, "pixels": n, "percent_detected": found,
-            "checks": checks}
+            "percent_clear": clear, "checks": checks}
 
 
 def terrain_summary(result: IdentificationResult, elevation_m: np.ndarray, dist_km: np.ndarray,
                     valid: np.ndarray, plain_km: float = 5.0, plain_relief_m: float = 120.0,
-                    mountain_km: float = 15.0, mountain_rise_m: float = 800.0,
-                    min_pixels: int = 100) -> dict | None:
+                    mountain_km: float = 15.0, mountain_rise_m: float = 800.0, min_pixels: int = 100,
+                    min_present: float = 5.0, min_difference: float = 20.0) -> dict | None:
     """Low-Ca and high-Ca pyroxene on the plain around the LM and on the mountains beside it.
 
     Plain: within ``plain_km`` and ``plain_relief_m`` of the LM's elevation. Mountains: within
     ``mountain_km`` and at least ``mountain_rise_m`` higher. Returns None without enough of both.
+
+    Passes if high-Ca pyroxene's share of the pyroxene pixels is at least ``min_difference``
+    percentage points higher on the plain (2 % against 0 % is not a difference worth calling a
+    pass). ``pass`` is None if pyroxene covers less than ``min_present`` % of either terrain.
     """
     base = float(np.nanmedian(elevation_m[dist_km <= 1.5])) if (dist_km <= 1.5).any() else np.nan
     zones = {"plain": valid & (dist_km <= plain_km) & (np.abs(elevation_m - base) < plain_relief_m),
@@ -170,5 +179,8 @@ def terrain_summary(result: IdentificationResult, elevation_m: np.ndarray, dist_
         total = sum(pct.values())
         out[key] = {"pixels": int(zone.sum()), **pct,
                     "high_ca_share": 100.0 * pct["High-Ca pyroxene"] / total if total else float("nan")}
-    out["pass"] = bool(out["plain"]["high_ca_share"] > out["mountains"]["high_ca_share"])
+    enough = all(sum(out[k][m] for m in PYROXENES) >= min_present for k in zones)
+    out["min_difference"] = min_difference
+    out["pass"] = (bool(out["plain"]["high_ca_share"] - out["mountains"]["high_ca_share"] >= min_difference)
+                   if enough else None)
     return out

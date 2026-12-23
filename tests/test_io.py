@@ -202,3 +202,51 @@ def test_destripe_removes_column_spectral_artefact_but_keeps_albedo():
     assert err_before > 0.04 and err_after < 0.01
     # albedo differences between pixels survive
     np.testing.assert_allclose(fixed[:, 3, 40] / fixed[:, 4, 40], cube[:, 3, 40] / cube[:, 4, 40], rtol=0.02)
+
+
+def _drifting_strip(lines=1200, cols=60):
+    """Soil beside a wide pyroxene-bearing unit; column 20 has a false 1 um band that drifts into a bump."""
+    from types import SimpleNamespace
+
+    rng = np.random.default_rng(1)
+    wl = m3_global_wavelengths()
+    band = np.exp(-0.5 * ((wl - 950) / 90) ** 2)
+    true = np.ones((lines, cols, 1)) * (0.1 + 1e-4 * (wl - 500))
+    true[:, 35:] *= 1 - 0.06 * band
+    true *= rng.uniform(0.7, 1.3, (lines, cols, 1))
+    seen = true * (1 + rng.normal(0, 0.002, true.shape))
+    seen[:, 20] *= 1 + np.linspace(-0.05, 0.05, lines)[:, None] * band
+    seen[:, -3:] = np.nan  # fill columns at the strip's edge
+    scene = SimpleNamespace(rfl=SimpleNamespace(lines=lines),
+                            read_reflectance=lambda rows=slice(None), cols=slice(None):
+                            seen[rows, cols].astype(np.float32))
+    return scene, true, wl
+
+
+@pytest.mark.parametrize("rows", [slice(None), slice(0, 30), slice(1150, 1200), slice(100, 900, 3)])
+def test_remove_streaks_follows_a_drifting_column_and_keeps_real_units(rows):
+    from lunacorder.m3 import column_gains, destripe, remove_streaks
+
+    scene, true, wl = _drifting_strip()
+    good = (wl >= 540) & (wl <= 2500)
+    i950 = np.abs(wl - 950).argmin()
+    # strip-wide gains cannot see the drift: it averages out over the whole strip
+    assert abs(column_gains(scene.read_reflectance(), good)[20, i950] - 1) < 0.01
+
+    def error(cube, col):  # of the spectral shape at 950 nm, in each line
+        ratio = cube[:, col] / true[rows, col]
+        return ratio[..., i950] / np.nanmedian(ratio[..., good], axis=-1) - 1
+
+    raw = scene.read_reflectance(rows)
+    fixed = remove_streaks(scene, raw.copy(), good, np.ones(raw.shape[1:], np.float32), rows)
+    assert fixed.dtype == np.float32 and fixed.shape == raw.shape
+    ends = [slice(0, 25), slice(-25, None)]  # where the streak is strongest
+    assert max(abs(np.median(error(raw, 20)[e])) for e in ends) > 0.015
+    assert max(abs(np.median(error(fixed, 20)[e])) for e in ends) < 0.012
+    # the 25-column unit keeps its 6 % band, and brightness differences between pixels survive
+    assert abs(np.median(error(fixed, slice(40, 57)))) < 0.002
+    np.testing.assert_allclose(fixed[:, 5, 40] / fixed[:, 6, 40], raw[:, 5, 40] / raw[:, 6, 40], rtol=0.01)
+    assert np.isnan(fixed[:, -3:]).all() and np.isfinite(fixed[:, :-3]).all()
+    # and destriping with no streak at all changes next to nothing
+    clean = destripe(raw, np.ones(raw.shape[1:], np.float32))
+    np.testing.assert_allclose(fixed[:, 3:15, good], clean[:, 3:15, good], rtol=0.004)

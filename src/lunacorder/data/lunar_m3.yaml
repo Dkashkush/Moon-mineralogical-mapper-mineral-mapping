@@ -35,6 +35,9 @@
 #     lunar soil than those of terrestrial minerals.
 #   * Pigeonite was removed from the low-Ca references; it labelled 19-31 % of the same
 #     valley floor low-Ca pyroxene.
+#
+# Materials with the same feature windows (here the two pyroxenes) are treated as rivals: where
+# the better-fitting one misses its limits, the pixel is left unnamed instead of taking the other.
 
 name: lunar-m3-v0.3
 wavelength_range_nm: [540, 2500]
@@ -43,10 +46,11 @@ min_reference_depth: 0.02   # a reference must show each diagnostic feature at l
 groups:
   mafic: "Fe2+ crystal-field absorptions of lunar silicates, oxides and glass"
 
+# Map colours: the two pyroxenes and olivine stay distinct in every colour-vision type.
 materials:
   - name: Olivine
     group: mafic
-    color: "#1b9e77"
+    color: "#00b894"
     references: ["^Olivine"]
     exclude: ["Fo[0-4]?\\d(?!\\d)"]          # drop Fe-rich olivine (Fo < 50); lunar olivine is Mg-rich
     features:
@@ -64,7 +68,7 @@ materials:
 
   - name: Low-Ca pyroxene
     group: mafic
-    color: "#377eb8"
+    color: "#257de0"
     # Lunar samples with low-Ca pyroxene as the main mafic mineral: Apollo 17 massif rock 76015,
     # Apollo 16 North Ray soil 67701 and breccia clast 60019 (1 um bands at 931-942 nm).
     # Not pigeonite: its band (953-1030 nm in splib07a) overlaps both pyroxene groups.
@@ -85,7 +89,7 @@ materials:
 
   - name: High-Ca pyroxene
     group: mafic
-    color: "#e41a1c"
+    color: "#f47230"
     # Luna 24 mare soil 24085 (1 um band at 985-999 nm) and terrestrial augite (1017-1028 nm).
     # Diopside (1043-1071 nm) and hedenbergite (1074-1186 nm) are left out: their bands lie beyond
     # those of lunar mare pyroxene, and at Apollo 17 diopside changed nothing.
@@ -105,7 +109,7 @@ materials:
 
   - name: Plagioclase
     group: mafic
-    color: "#e6ab02"
+    color: "#f2a600"
     references: ["^Anorthite", "^Bytownite", "^Labradorite", "^Plagioclase"]
     features:
       - name: 1.25 um band
@@ -125,7 +129,7 @@ materials:
 
   - name: Mg-spinel
     group: mafic
-    color: "#e7298a"
+    color: "#ee7fac"
     references: ["spinel"]                    # splib07a has none: use RELAB (e.g. synthetic Mg-spinel series)
     exclude: ["Chromite", "Hercynite", "Magnetite"]
     features:
@@ -147,7 +151,7 @@ materials:
 
   - name: Fe-bearing glass
     group: mafic
-    color: "#d95f02"
+    color: "#6a4ce2"
     # 74220 = Apollo 17 orange glass soil, 15426 = Apollo 15 green glass. Not 74001: its black
     # beads are the crystallised (olivine + ilmenite) equivalent of the orange glass.
     references: ["glass", "74220", "15426"]

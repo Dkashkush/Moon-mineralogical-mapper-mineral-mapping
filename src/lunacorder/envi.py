@@ -175,7 +175,7 @@ class EnviImage:
         if actual != expected:
             raise ValueError(
                 f"{self.path.name} is {actual:,} bytes but its header describes "
-                f"{expected:,} bytes. Are the .img and .hdr from the same product?"
+                f"{expected:,} bytes. Did the download finish, and are the .img and .hdr from the same product?"
             )
         return np.memmap(self.path, dtype=self.dtype, mode="r", offset=offset,
                          shape=shapes[self.interleave])

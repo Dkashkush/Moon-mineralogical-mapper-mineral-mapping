@@ -19,6 +19,11 @@ bands, as in Tetracorder, unless the expert system sets the weights. A material 
 detected in a pixel only if it passes its fit, depth, SNR and "absent feature" rules.
 In each group the detected material with the **highest fit** wins: shape says *which*
 mineral it is, depth only says how strong its band is (Clark et al., 2003).
+
+One check goes beyond Tetracorder. Materials identified from the same absorption features
+(the two pyroxenes) are *rivals*. Where a rival fits better but misses its own limits, in
+practice the depth limit, the pixel is left unnamed: Tetracorder's order (limits first, then
+the best fit) would give it the name of the worse-fitting mineral.
 """
 
 from __future__ import annotations
@@ -31,6 +36,10 @@ import numpy as np
 from .continuum import local_continuum_removed
 from .expert import ExpertSystem, MaterialDef
 from .library import SpectralLibrary
+
+# A name is called clear from this margin up: a second orbit over the same ground then gave the
+# same pyroxene in 93-98 % of the cells, against 27-81 % below it (docs/VALIDATION.md).
+CLEAR_MARGIN = 0.03
 
 # ---------------------------------------------------------------------------
 # Resolving the expert system against a library and a sensor
@@ -249,7 +258,7 @@ class IdentificationResult:
     best_reference: np.ndarray  # (M, rows, cols) library index of best reference, -1 if none
     group_class: np.ndarray  # (G, rows, cols) material with the highest fit, index + 1; 0 = nothing detected
     group_score: np.ndarray  # (G, rows, cols) fit x depth of that material
-    group_margin: np.ndarray  # (G, rows, cols) (best fit - runner-up's fit) / best fit; low = ambiguous
+    group_margin: np.ndarray  # (G, rows, cols) (best fit - runner-up's fit) / best fit; clear from CLEAR_MARGIN up
     reference_names: list[str] = field(default_factory=list)
 
     @property
@@ -262,6 +271,14 @@ class IdentificationResult:
 
     def counts(self) -> dict[str, int]:
         return {n: int(self.detected[i].sum()) for i, n in enumerate(self.material_names)}
+
+
+def rival_materials(expert: ExpertSystem) -> list[list[int]]:
+    """For each material, the others in its group that are identified from the same absorption features."""
+    bands = [[(tuple(f.left), tuple(f.right)) for f in m.features] for m in expert.materials]
+    return [[j for j, other in enumerate(expert.materials)
+             if j != i and other.group == m.group and bands[j] == bands[i]]
+            for i, m in enumerate(expert.materials)]
 
 
 def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100_000,
@@ -279,6 +296,7 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
     sigma = np.full((n_mat, n_pix), np.inf, np.float32)
     fd = np.zeros((n_mat, n_pix), np.float32)
     best_ref = np.full((n_mat, n_pix), -1, np.int32)
+    band_fit = np.zeros((n_mat, n_pix), np.float32)  # best fit to a real band, whatever its fit and depth limits
 
     wl = resolved.wavelengths
     for start in range(0, n_pix, chunk_pixels):
@@ -314,16 +332,17 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
                 score = f_tot * d_tot
                 with np.errstate(invalid="ignore", divide="ignore"):
                     snr = np.where(s_tot > 0, d_tot / s_tot, np.inf)
-                passes = (allowed & feature_ok & (f_tot >= mat.min_fit)
-                          & (d_tot >= mat.min_depth) & (snr >= mat.min_snr))
+                has_band = allowed & feature_ok & (snr >= mat.min_snr)
                 # Relative absence: the unwanted band must be weak compared with the diagnostic one
                 for a_depth, max_ratio in ratio_rules:
-                    passes &= a_depth <= max_ratio * d_tot
+                    has_band &= a_depth <= max_ratio * d_tot
+                passes = has_band & (f_tot >= mat.min_fit) & (d_tot >= mat.min_depth)
                 # The best-fitting reference represents the material; any that passes all rules goes first
                 rank = np.where(passes, f_tot + 10.0, f_tot)
                 better = rank > best_rank
                 best_rank = np.where(better, rank, best_rank)
                 sl = slice(start, stop)
+                band_fit[mi, sl] = np.maximum(band_fit[mi, sl], np.where(has_band, f_tot, 0.0))
                 fit[mi, sl] = np.where(better, f_tot, fit[mi, sl])
                 depth[mi, sl] = np.where(better, d_tot, depth[mi, sl])
                 sigma[mi, sl] = np.where(better, s_tot, sigma[mi, sl])
@@ -332,7 +351,8 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         if progress:
             print(f"  identified {stop:,}/{n_pix:,} pixels", flush=True)
 
-    # Group decisions: highest fit among detected materials
+    # Group decisions: highest fit among detected materials, unless a rival fits better still
+    rivals = rival_materials(expert)
     g_class = np.zeros((len(groups), n_pix), np.int16)
     g_score = np.zeros((len(groups), n_pix), np.float32)
     g_margin = np.zeros((len(groups), n_pix), np.float32)
@@ -345,10 +365,16 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         top = np.take_along_axis(fits, order[-1:], axis=0)[0]
         second = np.take_along_axis(fits, order[-2:-1], axis=0)[0] if len(members) > 1 else 0.0
         winner = np.asarray(members)[order[-1]]
-        g_class[gi] = np.where(top > 0, winner + 1, 0)
-        g_score[gi] = np.where(top > 0, np.take_along_axis(fd, winner[None], axis=0)[0], 0.0)
+        own = np.take_along_axis(band_fit, winner[None], axis=0)[0]
+        rival = np.zeros(n_pix, np.float32)
+        for mi in members:
+            if rivals[mi]:
+                rival = np.where(winner == mi, band_fit[rivals[mi]].max(axis=0), rival)
+        named = (top > 0) & (rival <= own)
+        g_class[gi] = np.where(named, winner + 1, 0)
+        g_score[gi] = np.where(named, np.take_along_axis(fd, winner[None], axis=0)[0], 0.0)
         with np.errstate(invalid="ignore", divide="ignore"):
-            g_margin[gi] = np.where(top > 0, (top - second) / top, 0.0)
+            g_margin[gi] = np.where(named, (own - np.maximum(second, rival)) / own, 0.0)
 
     def img(a):
         return a.reshape(a.shape[:-1] + shape2d)

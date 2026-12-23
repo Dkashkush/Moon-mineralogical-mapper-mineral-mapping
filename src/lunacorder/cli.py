@@ -7,6 +7,10 @@ Build a library matched to your scene's bands::
     lunacorder build-library --scene-header M3_Project/m3g20090607t025544_v01_rfl.hdr \\
         --usgs ASCIIdata_splib07a.zip --relab Relab_lunar_mineral_spectra.zip --out m3_library.npz
 
+Download a strip from NASA's archive (about 1.5 GB)::
+
+    lunacorder download --strip M3G20090107T011405 --folder M3_Apollo17
+
 Map a window of the scene::
 
     lunacorder map --folder M3_Project --scene m3g20090607t025544_v01 \\
@@ -70,6 +74,10 @@ def main(argv: list[str] | None = None) -> None:
     v.add_argument("--radius-km", type=float, default=3.0)
     v.add_argument("--out", required=True)
 
+    d = sub.add_parser("download", help="download a strip from NASA's archive (about 1.5 GB)")
+    d.add_argument("--strip", required=True, help="global-mode strip ID, e.g. M3G20090107T011405")
+    d.add_argument("--folder", required=True, help="partial files in it are continued, complete ones kept")
+
     s = sub.add_parser("subset", help="copy a window of a scene (all three cubes) to a new folder")
     s.add_argument("--folder", required=True)
     s.add_argument("--scene", required=True)
@@ -78,6 +86,11 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--out", required=True)
 
     args = parser.parse_args(argv)
+    if args.command == "download":
+        from .archive import download_strip
+
+        print("Scene ID:", download_strip(args.strip, args.folder))
+        return
     from . import pipeline
 
     if args.command == "validate":

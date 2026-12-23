@@ -31,18 +31,38 @@ DETECTOR_PERIODS = {
     "cold": (("20090119", "20090214"), ("20090415", "20090427"), ("20090712", "20090816")),
     "warm": (("20081118", "20090118"), ("20090513", "20090516"), ("20090520", "20090709")),
 }
+# Chandrayaan-1 lost its second star tracker in mid-May 2009 (M3 Archive SIS, Table 2-2)
+NO_STAR_TRACKERS_FROM = "20090513"
+
+
+def _day(scene_id: str) -> str | None:
+    match = re.search(r"m3[gt](\d{8})t", scene_id.lower())
+    return match.group(1) if match else None
 
 
 def detector_state(scene_id: str) -> str | None:
     """``"cold"`` or ``"warm"`` from the date in an M3 scene ID, or None outside the listed periods."""
-    match = re.search(r"m3[gt](\d{8})t", scene_id.lower())
-    if match is None:
+    day = _day(scene_id)
+    if day is None:
         return None
-    day = match.group(1)
     for state, periods in DETECTOR_PERIODS.items():
         if any(first <= day <= last for first, last in periods):
             return state
     return None
+
+
+def scene_notes(scene_id: str) -> list[str]:
+    """Known limits of a scene's data that its maps should carry along."""
+    notes = []
+    if detector_state(scene_id) == "cold":
+        notes.append("Cold-detector strip: part of the real 2 um band is missing and 1 um bands usually come out "
+                     "1-2 points shallower than in warm strips, so pyroxene is often missed and the "
+                     "low-Ca/high-Ca label is unreliable. Prefer a warm strip (before 19 Jan 2009, or "
+                     "13 May - 9 Jul 2009) if one covers the area.")
+    if (_day(scene_id) or "") >= NO_STAR_TRACKERS_FROM:
+        notes.append("Positions may be off by 1-4 km: the spacecraft had no working star tracker from mid-May "
+                     "2009. Compare the map with an LROC image before quoting coordinates.")
+    return notes
 
 
 def ground_truth_table() -> dict[str, np.ndarray]:

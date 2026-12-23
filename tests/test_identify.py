@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from lunacorder.expert import ExpertSystem
-from lunacorder.identify import identify, resolve
+from lunacorder.identify import identify, resolve, rival_materials
 from lunacorder.library import build_library
 from lunacorder.m3 import fwhm_from_spacing, m3_global_wavelengths
 from synthetic import BANDS, absorbed, lab_spectra, scene_truth, write_scene
@@ -270,3 +270,36 @@ def test_ordinary_mature_soil_is_not_a_detection(resolved):
 def test_missing_pixels_have_infinite_not_nan_uncertainty(resolved):
     res = identify(np.full((1, 2, len(WL)), np.nan), resolved)
     assert not np.isnan(res.sigma).any() and not res.detected.any()
+
+
+def test_only_the_two_pyroxenes_are_rivals():
+    expert = ExpertSystem.builtin()
+    names = [m.name for m in expert.materials]
+    pairs = {names[i]: [names[j] for j in js] for i, js in enumerate(rival_materials(expert)) if js}
+    assert pairs == {"Low-Ca pyroxene": ["High-Ca pyroxene"], "High-Ca pyroxene": ["Low-Ca pyroxene"]}
+
+
+def test_a_better_fitting_pyroxene_below_its_depth_limit_blocks_the_other(library):
+    """At Apollo 12 many pixels were called low-Ca only because high-Ca missed the depth limit by a hair."""
+    import dataclasses
+
+    def run(centre, high_ca_limit):
+        limits = {"Low-Ca pyroxene": 0.055, "High-Ca pyroxene": high_ca_limit}
+        expert = ExpertSystem.builtin()
+        mats = [dataclasses.replace(m, min_fit=0.85, min_depth=limits[m.name]) if m.name in limits else m
+                for m in expert.materials]
+        with pytest.warns(UserWarning):
+            r = resolve(dataclasses.replace(expert, materials=mats), library, WL, GOOD)
+        res = identify(absorbed(WL, [(centre, 110, 0.10), (2080, 210, 0.08)], base=0.15)[None, None], r)
+        k = int(res.group_class[0, 0, 0])
+        low = res.material_names.index("Low-Ca pyroxene")
+        return res.material_names[k - 1] if k else None, float(res.group_margin[0, 0, 0]), res.detected[low, 0, 0]
+
+    name, margin, low_ca_passes = run(970, high_ca_limit=0.055)  # high-Ca fits better (0.94 against 0.86)
+    assert low_ca_passes and name == "High-Ca pyroxene" and margin == pytest.approx(0.08, abs=0.01)
+    name, margin, low_ca_passes = run(970, high_ca_limit=0.5)  # the same pixel, high-Ca now fails its limit
+    assert low_ca_passes and name is None and margin == 0
+    # where low-Ca fits better it is named either way, and the margin still counts the rival
+    for limit in (0.055, 0.5):
+        name, margin, _ = run(950, high_ca_limit=limit)
+        assert name == "Low-Ca pyroxene" and margin == pytest.approx(0.07, abs=0.02)

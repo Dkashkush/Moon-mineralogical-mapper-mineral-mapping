@@ -343,3 +343,58 @@ def scene_column_gains(scene: "M3Scene", good: np.ndarray | None = None, target_
 def destripe(cube: np.ndarray, gains: np.ndarray) -> np.ndarray:
     """Divide each column's spectra by its gains (from :func:`column_gains`)."""
     return (cube / gains[None, :, :]).astype(cube.dtype)
+
+
+def streak_gains(cube: np.ndarray, good: np.ndarray, width: int = 21) -> np.ndarray:
+    """Gains (samples, bands) of narrow along-track streaks in lines that are already destriped.
+
+    Detector columns drift along a strip, so strip-wide gains leave single columns whose band
+    depth is off by up to several percent, more than the thresholds can absorb. Here each pixel's
+    spectral shape is compared with its neighbours on the *same line* (running median over
+    ``width`` columns), so geology and brightness cancel, and a column's gain is the median of
+    that ratio over the lines. Only what sets a column apart from its neighbours is removed:
+    units more than about ``width`` / 2 columns wide are left as they are.
+    """
+    import warnings
+
+    from scipy.ndimage import median_filter, uniform_filter1d
+
+    good = np.asarray(good, bool)
+    gains = np.ones(cube.shape[1:], np.float32)
+    with np.errstate(invalid="ignore", divide="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN fill columns
+        shape = cube[..., good].astype(np.float32)
+        shape /= np.nanmean(shape, axis=-1, keepdims=True)
+        typical = np.nanmedian(shape, axis=0)
+        filled = np.where(np.isfinite(shape), shape, typical)
+        filled = np.where(np.isfinite(filled), filled, np.nanmedian(typical, axis=0))
+        around = median_filter(filled, size=(1, width, 1), mode="nearest")
+        around = uniform_filter1d(around, 5, axis=1, mode="nearest")
+        g = np.nanmedian(shape / around, axis=0)
+    gains[:, good] = np.where(np.isfinite(g), g, 1.0)
+    return gains
+
+
+def remove_streaks(scene: "M3Scene", cube: np.ndarray, good: np.ndarray, strip_gains: np.ndarray,
+                   rows: slice = slice(None), cols: slice = slice(None), block_lines: int = 200) -> np.ndarray:
+    """Remove :func:`streak_gains` from the lines ``rows`` of a scene, following their drift.
+
+    Gains come from ``block_lines`` lines (every second one) around points spaced ``block_lines``
+    apart, and are interpolated linearly between those points. The lines are read from the strip,
+    so a window shorter than a block still uses a full one. On four Apollo 17 strips, blocks of 100
+    and 200 lines matched other orbits best and longer ones worse; 200 is less likely to follow
+    real features. Works in place, to save memory on long strips, and returns ``cube``.
+    """
+    start, stop, step = rows.indices(scene.rfl.lines)
+    n = max(1, round((stop - start) / block_lines))
+    centres = start + (np.arange(n) + 0.5) * (stop - start) / n
+    gains = []
+    for c in centres:
+        a = int(np.clip(round(c - block_lines / 2), 0, max(scene.rfl.lines - block_lines, 0)))
+        block = scene.read_reflectance(slice(a, min(a + block_lines, scene.rfl.lines), 2), cols)
+        gains.append(streak_gains(destripe(block, strip_gains), good))
+    line = np.arange(start, stop, step) + 0.5
+    for i, x in enumerate(np.interp(line, centres, np.arange(n))):
+        k = min(int(x), max(n - 2, 0))
+        cube[i] /= gains[k] + (x - k) * (gains[min(k + 1, n - 1)] - gains[k])
+    return cube
