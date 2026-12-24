@@ -376,12 +376,15 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         members = expert.materials_in(g)
         if not members:
             continue
-        fits = np.where(fd[members] > 0, fit[members], 0.0)
+        # A material with a tolerance may win although it fits slightly worse than the best
+        bonus = np.array([expert.materials[mi].wins_within for mi in members], np.float32)
+        fits = np.where(fd[members] > 0, fit[members] + bonus[:, None], 0.0)
         order = np.argsort(fits, axis=0)
         top = np.take_along_axis(fits, order[-1:], axis=0)[0]
         second = np.take_along_axis(fits, order[-2:-1], axis=0)[0] if len(members) > 1 else 0.0
         winner = np.asarray(members)[order[-1]]
-        own = np.take_along_axis(band_fit, winner[None], axis=0)[0]
+        own_fit = np.take_along_axis(band_fit, winner[None], axis=0)[0]
+        own = own_fit + bonus[order[-1]]
         rival = np.zeros(n_pix, np.float32)
         for mi in members:
             if rivals[mi]:
@@ -390,7 +393,7 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         g_class[gi] = np.where(named, winner + 1, 0)
         g_score[gi] = np.where(named, np.take_along_axis(fd, winner[None], axis=0)[0], 0.0)
         with np.errstate(invalid="ignore", divide="ignore"):
-            g_margin[gi] = np.where(named, (own - np.maximum(second, rival)) / own, 0.0)
+            g_margin[gi] = np.where(named, (own - np.maximum(second, rival)) / own_fit, 0.0)
 
     def img(a):
         return a.reshape(a.shape[:-1] + shape2d)

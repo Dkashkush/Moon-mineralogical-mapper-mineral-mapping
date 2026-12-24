@@ -115,3 +115,17 @@ Both are held out.
 |---|---|---|---|---|
 | Bullialdus, central peak | low-Ca | −20.75, 337.74 | 5 km | M3G20090610T070604 |
 | Tycho, central peak | high-Ca | −43.30, 348.79 | 8 km | M3G20090609T095022 |
+
+## Changes made after the adjust group
+
+*24 December 2026, before any held-out place was mapped.* What the adjust group and the Apollo control showed, and what
+was changed because of it:
+
+| Mineral | Seen at the adjust places | Change |
+|---|---|---|
+| Olivine | Found at two of the six points mapped so far (two more lay outside my first download windows). At the others the band is only 1 to 5 % deep, below the limit of 5.5 % | depth limit 3 %. It gives no olivine at all in six complete Apollo windows, two of them in the highlands |
+| Glass | The Aristarchus Plateau came out as a patchwork of glass (24 and 37 %) and high-Ca pyroxene. Its 1 µm band is 320 to 360 nm wide, against 200 to 220 nm at the Apollo sites. Glass is judged on two bands and pyroxene on one, so its fit is always a little lower | glass wins if its fit is at most 0.04 below the best (Tetracorder has the same kind of tolerance). The plateau becomes 90 and 91 % glass, and nothing changes within 3 km of any Apollo site |
+| Mg-spinel | Compact patches on the Theophilus peaks in two strips, beside plagioclase and olivine. In cold Apollo strips, single noisy pixels passed as well | minimum fit 0.95 instead of 0.90 |
+| Plagioclase | Found at the Inner Rook massif: 9 pixels, 27 times denser than elsewhere. Looser limits add nothing | none |
+
+At Theophilus the third strip (31 July, 09:21) failed: its coordinates are off by about 20 km. The pass marks stay as they were.

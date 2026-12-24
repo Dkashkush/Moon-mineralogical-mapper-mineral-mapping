@@ -71,7 +71,7 @@ materials:
         # olivine band, and M3 adds a weak false 2 um band of its own.
         or_max_ratio: 0.2
     min_fit: 0.90
-    min_depth: 0.055
+    min_depth: 0.03           # no false olivine in six Apollo windows at this limit, highlands included
     min_snr: 3
 
   - name: Low-Ca pyroxene
@@ -164,7 +164,7 @@ materials:
         # weakly pyroxene-bearing pixels through (real M3 test, 2026-09). Mg-spinel has
         # essentially no 1 um band (Pieters et al., 2011): require it to be < 25 % of the 2 um band.
         max_ratio: 0.25
-    min_fit: 0.90
+    min_fit: 0.95             # at 0.90, single noisy pixels of cold strips passed; at Theophilus this keeps 80-90 %
     min_depth: 0.03
     min_snr: 3
 
@@ -190,5 +190,9 @@ materials:
     min_fit: 0.90
     min_depth: 0.045          # average of the 1 and 2 um bands; mature highland soil has ~0.03
     min_snr: 3
+    # Glass is judged on two bands and pyroxene on one, so its fit is always a little lower. On the
+    # glassy Aristarchus Plateau it trails high-Ca pyroxene by less than 0.04 in 92-94 % of the pixels,
+    # on the pyroxene ground of Apollo 11, 12, 14 and 17 in none.
+    wins_within: 0.04
     notes: >-
       The package brings orange glass 74220 and 74002 and green glass 15401.

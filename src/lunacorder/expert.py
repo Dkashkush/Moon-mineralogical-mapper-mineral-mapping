@@ -39,6 +39,7 @@ YAML layout::
         min_fit: 0.85
         min_depth: 0.03
         min_snr: 3
+        wins_within: 0.04                  # optional: wins if its fit is at most 0.04 below the best
 """
 
 from __future__ import annotations
@@ -94,6 +95,8 @@ class MaterialDef:
     min_fit: float = 0.8
     min_depth: float = 0.02
     min_snr: float = 0.0
+    # Named if it passes its rules and its fit is at most this much below the best (Tetracorder's class tolerance)
+    wins_within: float = 0.0
     color: str = "#888888"
     notes: str = ""
 
@@ -151,6 +154,7 @@ class ExpertSystem:
                 min_fit=float(m.get("min_fit", 0.8)),
                 min_depth=float(m.get("min_depth", 0.02)),
                 min_snr=float(m.get("min_snr", 0.0)),
+                wins_within=float(m.get("wins_within", 0.0)),
                 color=str(m.get("color", "#888888")),
                 notes=str(m.get("notes", "")),
             ))

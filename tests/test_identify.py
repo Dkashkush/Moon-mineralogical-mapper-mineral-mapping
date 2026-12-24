@@ -348,3 +348,29 @@ def test_absent_limit_scales_with_the_diagnostic_band(library):
     assert detected(0.3, 0.05, **{**fixed, "or_max_ratio": 0.2})
     assert not detected(0.3, 0.09, **{**fixed, "or_max_ratio": 0.2})
     assert detected(0.1, 0.028, **fixed) and not detected(0.1, 0.028, **{**fixed, "max_ratio": 0.15})
+
+
+def test_a_material_with_a_tolerance_wins_if_it_fits_almost_as_well(library):
+    """Glass is judged on two bands and pyroxene on one, so it may trail a little and still be named."""
+    import dataclasses
+
+    pixel = absorbed(WL, [(970, 110, 0.10), (2080, 210, 0.08)], base=0.15)[None, None]  # high-Ca fits 0.08 better
+
+    def run(tolerance):
+        expert = ExpertSystem.builtin()
+        mats = [dataclasses.replace(m, min_fit=0.5, wins_within=tolerance, absent=[]) if m.name == "Olivine" else m
+                for m in expert.materials]
+        with pytest.warns(UserWarning):
+            r = resolve(dataclasses.replace(expert, materials=mats), library, WL, GOOD)
+        res = identify(pixel, r)
+        gap = float(res.fit[res.material_names.index("High-Ca pyroxene"), 0, 0]
+                    - res.fit[res.material_names.index("Olivine"), 0, 0])
+        k = int(res.group_class[0, 0, 0])
+        return res.material_names[k - 1], gap, float(res.group_margin[0, 0, 0]), bool(res.detected[0, 0, 0])
+
+    name, gap, margin, olivine_passes = run(0.0)
+    assert name == "High-Ca pyroxene" and olivine_passes and gap > 0
+    name, _, smaller, _ = run(gap - 0.005)  # not quite enough: the margin shrinks
+    assert name == "High-Ca pyroxene" and 0 < smaller < 0.01 < margin
+    name, _, margin, _ = run(gap + 0.005)
+    assert name == "Olivine" and 0 < margin < 0.01
