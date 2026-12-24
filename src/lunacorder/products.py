@@ -361,7 +361,9 @@ def plot_site_map(result: IdentificationResult, colors: list[str], lon: np.ndarr
     handles.append(Patch(color="0.88", label="No mineral detected"))
 
     aspect = (extent[3] - extent[2]) / (extent[1] - extent[0])
-    fig = plt.figure(figsize=(12, max(12 * 0.62 * aspect, 3.2) + 1.1), facecolor="white", layout="constrained")
+    legend_rows = -(-(len(handles) + 1) // 4)
+    fig = plt.figure(figsize=(12, max(12 * 0.62 * aspect, 3.2) + 0.75 + 0.35 * legend_rows), facecolor="white",
+                     layout="constrained")
     gs = fig.add_gridspec(2, 2, width_ratios=[1, 2.05])
     ax_b, ax_h, ax_m = fig.add_subplot(gs[0, 0]), fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[:, 1])
     ax_b.tick_params(labelbottom=False)
@@ -374,7 +376,6 @@ def plot_site_map(result: IdentificationResult, colors: list[str], lon: np.ndarr
     ax_h.set_title("Height above the site (m)", loc="left")
     where = "point" if site.source else "landing site"
     ax_m.imshow(rgb, extent=extent, interpolation="nearest")
-    ax_m.set_title("Minerals found", loc="left", pad=26)
     for ax, mappable in ((ax_b, im), (ax_h, hm)):
         bar = fig.colorbar(mappable, ax=ax, shrink=0.9, pad=0.02, aspect=18)
         bar.outline.set_visible(False)
@@ -392,12 +393,18 @@ def plot_site_map(result: IdentificationResult, colors: list[str], lon: np.ndarr
         ax.tick_params(labelsize=8, colors=soft, length=2)
         for spine in ax.spines.values():
             spine.set_color("#c2c2c2")
-    ax_m.annotate(site.name, (0, 0), xytext=(8, 7), textcoords="offset points", fontsize=10, fontweight="bold",
-                  color=ink, bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="none", alpha=0.85), zorder=6)
+    if not site.source:  # elsewhere the minerals lie right at the point, and the title names it
+        ax_m.annotate(site.name, (0, 0), xytext=(8, 7), textcoords="offset points", fontsize=10, fontweight="bold",
+                      color=ink, bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="none", alpha=0.85), zorder=6)
     ax_m.set_xlabel(f"km east of the {where}", color=soft, fontsize=9)
     ax_m.set_ylabel(f"km north of the {where}", color=soft, fontsize=9)
-    ax_m.legend(handles=handles, loc="lower left", bbox_to_anchor=(0, 1.005), ncols=len(handles), frameon=False,
-                fontsize=9.5, borderaxespad=0.2, borderpad=0, handlelength=1.4, columnspacing=1.6)
+    # Legend above the map in rows of four, kept out of the layout so that it cannot squeeze the maps
+    ncols, rows = 4, -(-len(handles) // 4)
+    by_row = [handles[r * ncols + c] for c in range(ncols) for r in range(rows) if r * ncols + c < len(handles)]
+    ax_m.set_title("Minerals found", loc="left", pad=11 + 15 * rows)
+    legend = ax_m.legend(handles=by_row, loc="lower left", bbox_to_anchor=(0, 1.005), ncols=ncols, frameon=False,
+                         fontsize=9.5, borderaxespad=0.2, borderpad=0, handlelength=1.4, columnspacing=1.6)
+    legend.set_in_layout(False)
     fig.get_layout_engine().set(h_pad=0.08, w_pad=0.06)
     if title:
         fig.suptitle(title, x=0.01, ha="left", fontsize=12, color=ink)

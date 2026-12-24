@@ -67,20 +67,35 @@ def _is_complete(image: Path) -> bool:
 
 
 def _fetch(url: str, path: Path, tries: int, wait_s: float, resume: bool = True) -> None:
-    """Download ``url`` until the server has sent all of it, adding to what ``path`` already holds."""
+    """Download ``url`` until the server has sent all of it, adding to what ``path`` already holds.
+
+    Asked to start in the middle of a large file, the archive first reads everything before that
+    point, about 7 MB a second, and gives up after 300 seconds (seen in December 2026). So the
+    wait grows with the size of the partial file, and if that fails twice, the file is read from
+    its beginning and the part we have is skipped.
+    """
     failures = 0
     while True:
         have = path.stat().st_size if resume and path.exists() else 0
+        from_start = have > 0 and failures >= 2
         done, total, shown = have, None, 0.0
         problem = "the connection dropped"
         try:
-            request = urllib.request.Request(url, headers={"Range": f"bytes={have}-"} if have else {})
-            with urllib.request.urlopen(request, timeout=60) as reply:
-                if reply.status != 206:  # the whole file, not the rest of it
-                    done = 0
-                total = done + int(reply.headers.get("Content-Length") or 0)
+            ask = {"Range": f"bytes={have}-"} if have and not from_start else {}
+            wait = 60 if not ask else min(60 + have / 5e6, 330)
+            with urllib.request.urlopen(urllib.request.Request(url, headers=ask), timeout=wait) as reply:
+                skip = 0
+                if reply.status == 206:  # the rest of the file
+                    total = have + int(reply.headers.get("Content-Length") or 0)
+                else:  # all of it
+                    skip = have if from_start else 0
+                    done = skip
+                    total = int(reply.headers.get("Content-Length") or 0)
+                    if skip:
+                        print(f"    reading {path.name} from its beginning to reach {have / 1e6:,.0f} MB", flush=True)
                 with path.open("ab" if done else "wb") as out:
                     while block := reply.read(1 << 20):
+                        block, skip = block[skip:], max(skip - len(block), 0)
                         out.write(block)
                         done += len(block)
                         if total > 1e6 and (time.monotonic() - shown > 1 or done >= total):

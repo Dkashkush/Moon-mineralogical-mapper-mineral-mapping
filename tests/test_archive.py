@@ -39,6 +39,8 @@ def server(tmp_path, monkeypatch):
             name = self.path.rsplit("/", 1)[-1]
             state["requests"].append((name, self.headers.get("Range")))
             data = files.get(name)
+            if state["no_middle"] and self.headers.get("Range"):
+                return  # hangs up without a word, as the archive does for the middle of a large file
             start = int(re.sub(r"\D", "", self.headers.get("Range") or "0"))
             if data is None or start >= len(data) > 0:
                 self.send_error(404 if data is None else 416)
@@ -51,7 +53,7 @@ def server(tmp_path, monkeypatch):
         def log_message(self, *args):
             pass
 
-    state = {"requests": [], "limit": 40_000, "files": files}
+    state = {"requests": [], "limit": 40_000, "files": files, "no_middle": False}
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     monkeypatch.setattr(archive, "ARCHIVE", f"http://127.0.0.1:{httpd.server_port}")
@@ -100,3 +102,20 @@ def test_download_gives_up_with_a_clear_message(server, tmp_path):
     assert len(server["requests"]) == 3
     with pytest.raises(FileNotFoundError, match="has no http"):
         download_strip("M3G20090108T044645", tmp_path / "other", tries=3, wait_s=0)
+
+
+def test_download_goes_on_if_the_server_cannot_start_in_the_middle(server, tmp_path, capsys):
+    """Then the file is read from its beginning, and the part that is there already is skipped."""
+    server["limit"] = 10**9
+    out = tmp_path / "M3"
+    download_strip(STRIP, out, wait_s=0)
+    image = out / f"{STRIP}_V01_RFL.IMG"
+    whole = server["files"][image.name]
+    image.write_bytes(whole[:7000])
+    server["requests"].clear()
+    server["no_middle"] = True
+    download_strip(STRIP, out, wait_s=0)
+    assert image.read_bytes() == whole
+    asked = [rng for name, rng in server["requests"] if name == image.name]
+    assert asked == ["bytes=7000-", "bytes=7000-", None]
+    assert "from its beginning" in capsys.readouterr().out
