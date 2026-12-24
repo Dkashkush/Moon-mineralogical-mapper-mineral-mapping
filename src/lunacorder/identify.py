@@ -273,6 +273,8 @@ class IdentificationResult:
     group_score: np.ndarray  # (G, rows, cols) fit x depth of that material
     group_margin: np.ndarray  # (G, rows, cols) (best fit - runner-up's fit) / best fit; clear from CLEAR_MARGIN up
     reference_names: list[str] = field(default_factory=list)
+    # (M, rows, cols) whether the best reference meets every rule except the fit and depth limits
+    other_rules_met: np.ndarray | None = None
 
     @property
     def detected(self) -> np.ndarray:
@@ -310,6 +312,7 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
     fd = np.zeros((n_mat, n_pix), np.float32)
     best_ref = np.full((n_mat, n_pix), -1, np.int32)
     band_fit = np.zeros((n_mat, n_pix), np.float32)  # best fit to a real band, whatever its fit and depth limits
+    other_rules = np.zeros((n_mat, n_pix), bool)
 
     wl = resolved.wavelengths
     for start in range(0, n_pix, chunk_pixels):
@@ -364,6 +367,7 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
                 sigma[mi, sl] = np.where(better, s_tot, sigma[mi, sl])
                 fd[mi, sl] = np.where(better, np.where(passes, score, 0.0), fd[mi, sl])
                 best_ref[mi, sl] = np.where(better, ref.library_index, best_ref[mi, sl])
+                other_rules[mi, sl] = np.where(better, has_band, other_rules[mi, sl])
         if progress:
             print(f"  identified {stop:,}/{n_pix:,} pixels", flush=True)
 
@@ -404,4 +408,5 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         fit=img(fit), depth=img(depth), sigma=img(sigma), fit_depth=img(fd),
         best_reference=img(best_ref),
         group_class=img(g_class), group_score=img(g_score), group_margin=img(g_margin),
+        other_rules_met=img(other_rules),
     )

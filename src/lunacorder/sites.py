@@ -82,9 +82,11 @@ APOLLO = {
 PUBLISHED = {
     "copernicus": Site("Copernicus central peaks", 9.63, -20.04, "central peaks of a 96 km crater",
                        expect=("Olivine",), radius_km=10.0, min_pixels=9,
-                       strips=("M3G20090513T191408", "M3G20090610T030313"),
+                       strips=("M3G20090610T030313", "M3G20090513T191408"),
                        source="Kaguya and M3: Arnold et al. (2016), Table 1a",
-                       notes="Olivine-rich peaks, first seen with telescopes (Pieters, 1982)."),
+                       notes="Olivine-rich peaks, first seen with telescopes (Pieters, 1982). In the strip of 13 May "
+                             "2009, much of the olivine along the left edge of the image is false: two other orbits "
+                             "over the same ground do not show it."),
     "aristarchus": Site("Aristarchus crater rim", 23.35, -46.98, "south-east rim and ejecta",
                         expect=("Olivine",), min_pixels=9, strips=("M3G20090612T060502",),
                         source="Kaguya and M3: Arnold et al. (2016), Table 1a"),

@@ -7,7 +7,7 @@ from lunacorder.archive import archive_urls
 from lunacorder.calibration import detector_state
 from lunacorder.expert import ExpertSystem
 from lunacorder.identify import identify, resolve
-from lunacorder.library import build_library
+from lunacorder.library import build_library, read_lunar_references
 from lunacorder.m3 import M3Scene, fwhm_from_spacing, m3_global_wavelengths
 from lunacorder.sites import APOLLO, PUBLISHED, PYROXENES, SITES, Site
 from lunacorder.validate import (
@@ -107,6 +107,22 @@ def test_unclear_names_are_counted(resolved, tmp_path):
     named = [r for r in rows.values() if int(r["pixels_as_group_winner"])]
     assert sum(float(r["percent_name_clear"]) * int(r["pixels_as_group_winner"]) for r in named) == pytest.approx(100.0)
     assert rows["Olivine"]["percent_name_clear"] == ""
+
+
+def test_threshold_sweep_agrees_with_the_map_at_the_limits_in_use():
+    """Low-Ca pyroxene has a 2 um band of the same shape as spinel's, but must not be counted as spinel."""
+    lib = build_library(read_lunar_references(), WL, fwhm_from_spacing(WL), required_range=(540, 2500))
+    expert = ExpertSystem.builtin()
+    r = resolve(expert, lib, WL, (WL >= 540) & (WL <= 2500))
+    soil = absorbed(WL, [], base=0.15)
+    res = identify(np.stack([(1 - f) * soil + f * s for s in lib.spectra for f in (0.1, 0.3, 1.0)])[None], r)
+    spinel = res.material_names.index("Mg-spinel")
+    looks_like_it = (res.fit[spinel] >= 0.95) & (res.depth[spinel] >= 0.03)
+    assert (looks_like_it & ~res.detected[spinel]).any()  # the case this test is about
+    for i, m in enumerate(expert.materials):
+        sweep = threshold_sweep(res, m.name, m.min_depth, fits=(m.min_fit, 0.99))
+        at_rule = next(q["percent"] for q in sweep if q["min_depth"] == m.min_depth and q["min_fit"] == m.min_fit)
+        assert at_rule == pytest.approx(100 * res.detected[i].mean()) and at_rule > 0, m.name
 
 
 def test_threshold_sweep_and_site_summary(resolved):

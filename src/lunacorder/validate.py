@@ -87,21 +87,20 @@ def false_alarm_rate(cube: np.ndarray, resolved: ResolvedExpert, good: np.ndarra
 
 
 def threshold_sweep(result: IdentificationResult, material: str, rule_depth: float = 0.03,
-                    fits=(0.80, 0.85, 0.90, 0.95), min_snr: float = 3.0) -> list[dict]:
-    """Detected fraction of valid pixels for each (min_depth, min_fit) pair.
+                    fits=(0.80, 0.85, 0.90, 0.95)) -> list[dict]:
+    """Percent of the valid pixels that would pass a mineral's rules for each (min_depth, min_fit) pair.
 
-    Depths run from half to 1.25 times ``rule_depth``, the threshold in use. Recomputed from
-    the best-reference fit/depth/sigma, so absent-band rules are not re-applied; use it to see
-    how sensitive the map is, not as a final count.
+    Depths run from half to 1.25 times ``rule_depth``, the limit in use. All other rules (absent and
+    present bands, noise) stay as they are, so at the limits in use this is the share detected.
     """
     i = result.material_names.index(material)
     f, d = result.fit[i], result.depth[i]
-    snr = result.snr()[i]
     valid = np.isfinite(result.sigma[i])
+    passes_rest = valid if result.other_rules_met is None else valid & result.other_rules_met[i]
     rows = []
     for md in (round(k * rule_depth, 4) for k in (0.5, 0.75, 1.0, 1.25)):
         for mf in fits:
-            det = valid & (f >= mf) & (d >= md) & (snr >= min_snr)
+            det = passes_rest & (f >= mf) & (d >= md)
             rows.append({"min_depth": md, "min_fit": mf, "percent": 100.0 * det.sum() / max(valid.sum(), 1)})
     return rows
 
