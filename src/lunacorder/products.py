@@ -372,6 +372,7 @@ def plot_site_map(result: IdentificationResult, colors: list[str], lon: np.ndarr
     hm = ax_h.imshow(height, cmap=teal, extent=extent, interpolation="nearest",
                      vmin=np.nanpercentile(height, 1), vmax=np.nanpercentile(height, 99))
     ax_h.set_title("Height above the site (m)", loc="left")
+    where = "point" if site.source else "landing site"
     ax_m.imshow(rgb, extent=extent, interpolation="nearest")
     ax_m.set_title("Minerals found", loc="left", pad=26)
     for ax, mappable in ((ax_b, im), (ax_h, hm)):
@@ -393,8 +394,8 @@ def plot_site_map(result: IdentificationResult, colors: list[str], lon: np.ndarr
             spine.set_color("#c2c2c2")
     ax_m.annotate(site.name, (0, 0), xytext=(8, 7), textcoords="offset points", fontsize=10, fontweight="bold",
                   color=ink, bbox=dict(boxstyle="round,pad=0.25", fc="white", ec="none", alpha=0.85), zorder=6)
-    ax_m.set_xlabel("km east of the landing site", color=soft, fontsize=9)
-    ax_m.set_ylabel("km north of the landing site", color=soft, fontsize=9)
+    ax_m.set_xlabel(f"km east of the {where}", color=soft, fontsize=9)
+    ax_m.set_ylabel(f"km north of the {where}", color=soft, fontsize=9)
     ax_m.legend(handles=handles, loc="lower left", bbox_to_anchor=(0, 1.005), ncols=len(handles), frameon=False,
                 fontsize=9.5, borderaxespad=0.2, borderpad=0, handlelength=1.4, columnspacing=1.6)
     fig.get_layout_engine().set(h_pad=0.08, w_pad=0.06)

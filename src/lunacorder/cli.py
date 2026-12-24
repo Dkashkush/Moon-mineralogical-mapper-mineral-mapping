@@ -66,14 +66,16 @@ def main(argv: list[str] | None = None) -> None:
     m.add_argument("--no-figures", action="store_true")
     m.add_argument("--out", required=True)
 
-    v = sub.add_parser("validate", help="map around an Apollo landing site and write a validation report")
+    from .sites import SITES
+
+    v = sub.add_parser("validate", help="map around a place with known minerals and write a validation report")
     v.add_argument("--folder", required=True)
     v.add_argument("--scene", required=True)
     v.add_argument("--library", required=True)
-    v.add_argument("--site", required=True, choices=["apollo11", "apollo12", "apollo14", "apollo15",
-                                                     "apollo16", "apollo17"])
+    v.add_argument("--site", required=True, choices=sorted(SITES),
+                   help="an Apollo landing site, or a place where published work found a mineral")
     v.add_argument("--half-lines", type=int, default=90)
-    v.add_argument("--radius-km", type=float, default=3.0)
+    v.add_argument("--radius-km", type=float, help="default: the site's own radius (3 km at the landing sites)")
     v.add_argument("--out", required=True)
 
     d = sub.add_parser("download", help="download a strip from NASA's archive (about 1.5 GB)")

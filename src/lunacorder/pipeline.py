@@ -235,24 +235,24 @@ def _plot_parameters(params: dict, path: Path):
 
 
 def validate_site(folder: str | Path, scene_id: str, library: str | Path | SpectralLibrary, site: str,
-                  outdir: str | Path, half_lines: int = 90, radius_km: float = 3.0, **map_kwargs) -> dict:
-    """Map the area around a ground-truth site and write a validation report.
+                  outdir: str | Path, half_lines: int = 90, radius_km: float | None = None, **map_kwargs) -> dict:
+    """Map the area around a known site (:data:`lunacorder.sites.SITES`) and write a validation report.
 
-    The report combines: detections near the site vs. what the returned samples say
-    should and should not be there; where the site has relief, the plain vs. the mountains;
+    The report combines: detections near the site vs. what the returned samples or published
+    detections say should and should not be there; where the site has relief, the plain vs. the mountains;
     the false-alarm rate on featureless nulls; and a threshold sweep for every material, so
     reviewers can see how robust the map is.
     """
-    from .sites import APOLLO
+    from .sites import SITES
     from .validate import distance_km, false_alarm_rate, site_summary, site_window, terrain_summary, threshold_sweep
 
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
-    target = APOLLO[site]
+    target = SITES[site]
     scene = M3Scene.from_folder(folder, scene_id)
     rows, where = site_window(scene, target, half_lines)
     print(f"{target.name}: row {where['row']}, col {where['col']} "
-          f"({where['distance_km']:.2f} km from the LM, pixel {where['pixel_km']:.2f} km)")
+          f"({where['distance_km']:.2f} km from the point, pixel {where['pixel_km']:.2f} km)")
     result, extras = map_scene(folder, scene_id, library, outdir, rows=rows, **map_kwargs)
     resolved, good = extras["resolved"], scene.good_bands(extras["resolved"].expert.wavelength_range_nm)
     cols = map_kwargs.get("cols", slice(None))
@@ -297,12 +297,12 @@ def _validation_markdown(report: dict, site) -> str:
              f"Scene {report['scene']}, lunacorder {report['lunacorder_version']}, rules "
              f"'{report['expert_system']}', ground-truth correction: "
              + (f"{state}-detector factors." if state else "not applied."), "",
-             f"Closest pixel {report['site']['distance_km']:.2f} km from the LM; "
+             f"Closest pixel {report['site']['distance_km']:.2f} km from the {'point' if site.source else 'LM'}; "
              f"{near['pixels']} pixels within {near['radius_km']} km.", ""]
     for note in report["notes"]:
         lines += [f"> {note}", ""]
-    lines += ["## Against the returned samples", "", "| Material | Expected | Found within radius | Result |",
-              "|---|---|---|---|"]
+    lines += [f"## Against {'published detections' if site.source else 'the returned samples'}", "",
+              "| Material | Expected | Found within radius | Result |", "|---|---|---|---|"]
     for c in near["checks"]:
         found = f"{c['percent']:.1f} %" if c["tested"] else "-"
         lines.append(f"| {c['material']} | {c['expected']} | {found} | {_verdict(c['pass'])} |")
@@ -312,7 +312,11 @@ def _validation_markdown(report: dict, site) -> str:
     if near["percent_clear"] is not None:
         lines += ["", f"The mineral name is clear in {near['percent_clear']:.0f} % of the pixels that have one "
                       f"(margin at least {CLEAR_MARGIN}). In the others the runner-up fits almost as well."]
-    lines += ["", f"Sample notes: {site.notes}", ""]
+    if site.min_pixels is not None:
+        lines += ["", f"The exposures here are small, so {site.min_pixels} pixels are enough for \"present\"."]
+    if site.source:
+        lines += ["", f"Source: {site.source}."]
+    lines += ["", f"{'Notes' if site.source else 'Sample notes'}: {site.notes}", ""] if site.notes else [""]
     terrain = report["plain_vs_mountains"]
     if terrain:
         lines += ["## Mare plain against the mountains beside it", "",

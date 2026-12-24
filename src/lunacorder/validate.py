@@ -107,20 +107,25 @@ def threshold_sweep(result: IdentificationResult, material: str, rule_depth: flo
 
 
 def site_summary(result: IdentificationResult, lon: np.ndarray, lat: np.ndarray, site: Site,
-                 radius_km: float = 3.0, untested=(), min_present: float = 5.0,
+                 radius_km: float | None = None, untested=(), min_present: float = 5.0,
                  max_absent: float = 1.0) -> dict:
-    """Detections within ``radius_km`` of a site, checked against the sample expectations.
+    """Detections within ``radius_km`` of a site (default: the site's own radius), checked against what
+    is known to be there.
 
     A mineral counts as present if it wins at least ``min_present`` % of the pixels (a few noisy
-    pixels are not a detection) and as absent below ``max_absent`` %. ``untested`` names minerals
+    pixels are not a detection), or ``site.min_pixels`` pixels if the exposures are known to be
+    small, and as absent below ``max_absent`` %. ``untested`` names minerals
     that were not mapped at all, e.g. because the library has no usable reference: their
     "absence" proves nothing, so their check has ``pass = None``.
 
     ``percent_clear`` is the share of the named pixels whose margin is at least
     :data:`lunacorder.identify.CLEAR_MARGIN` (None if no pixel is named).
     """
+    radius_km = site.radius_km if radius_km is None else radius_km
     near = distance_km(lat, lon, site.lat, site.lon) <= radius_km
     n = int(near.sum())
+    if site.min_pixels is not None:
+        min_present = 100.0 * site.min_pixels / max(n, 1)
     winner = np.zeros((len(result.material_names), *near.shape), bool)
     for g in result.group_class:
         for i in range(len(winner)):

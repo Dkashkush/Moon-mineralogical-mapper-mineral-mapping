@@ -128,7 +128,7 @@ materials:
   - name: Plagioclase
     group: mafic
     color: "#f2a600"
-    # Lunar: anorthosites 15415, 60015, 60025, 65315 and 69955, and highland soil 62241
+    # Lunar: anorthosites 15415, 60025, 65315 and 69955, and highland soil 62241
     references: ["^Anorthite", "^Bytownite", "^Labradorite", "^Plagioclase", "^Lunar plagioclase"]
     features:
       - name: 1.25 um band
@@ -139,6 +139,11 @@ materials:
         left: [1450, 1620]
         right: [2380, 2500]
         max_depth: 0.03
+      - name: 1 um band of olivine or pyroxene
+        left: [690, 760]
+        right: [1130, 1210]
+        max_depth: 1.0             # only the ratio counts
+        max_ratio: 0.6             # olivine has a shoulder at 1.25 um too, but there the ratio is 0.7 or more
     min_fit: 0.85
     min_depth: 0.02
     min_snr: 3

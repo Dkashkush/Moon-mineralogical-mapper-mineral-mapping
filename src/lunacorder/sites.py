@@ -1,4 +1,8 @@
-"""Ground-truth sites: Apollo landing sites with sample-based expectations.
+"""Places where we know which minerals the map should show.
+
+``APOLLO``: the landing sites, where the returned samples say what is there. ``PUBLISHED``: places
+where other instruments or papers found the minerals that no landing site can test, each with its
+source. ``SITES`` holds both.
 
 Coordinates are the lunar module positions measured from LROC images (Wagner et al.,
 2017, Icarus 283). They are given to ~10 m; check them against the paper before
@@ -32,7 +36,10 @@ class Site:
     expect_any: tuple[str, ...] = field(default_factory=tuple)  # at least one of these should be
     main_pyroxene: str | None = None  # the pyroxene that should be the commoner one near the LM
     plain_and_mountains: bool = False  # mare plain beside highland mountains: compare the two
-    strips: tuple[str, ...] = field(default_factory=tuple)  # warm-detector M3 strips that cover the LM
+    radius_km: float = 3.0  # how far from the point pixels are counted
+    min_pixels: int | None = None  # small exposures: this many pixels count as present, not 5 % of the area
+    source: str = ""  # who found the minerals there; empty for the returned samples
+    strips: tuple[str, ...] = field(default_factory=tuple)  # M3 strips that cover it, best first (warm if any)
 
 
 APOLLO = {
@@ -71,3 +78,32 @@ APOLLO = {
                            "(orange/black glass, e.g. 74220). North/South Massifs: noritic breccias "
                            "(low-Ca pyroxene), a few km from the LM."),
 }
+
+PUBLISHED = {
+    "copernicus": Site("Copernicus central peaks", 9.63, -20.04, "central peaks of a 96 km crater",
+                       expect=("Olivine",), radius_km=10.0, min_pixels=9,
+                       strips=("M3G20090513T191408", "M3G20090610T030313"),
+                       source="Kaguya and M3: Arnold et al. (2016), Table 1a",
+                       notes="Olivine-rich peaks, first seen with telescopes (Pieters, 1982)."),
+    "aristarchus": Site("Aristarchus crater rim", 23.35, -46.98, "south-east rim and ejecta",
+                        expect=("Olivine",), min_pixels=9, strips=("M3G20090612T060502",),
+                        source="Kaguya and M3: Arnold et al. (2016), Table 1a"),
+    "theophilus": Site("Theophilus central peaks", -11.25, 26.38, "central peaks of a 99 km crater",
+                       expect=("Mg-spinel", "Plagioclase", "Olivine"), radius_km=10.0, min_pixels=9,
+                       strips=("M3G20090203T160452", "M3G20090731T045352"),
+                       source="M3: Dhingra et al. (2011), LPSC 2388",
+                       notes="Only cold-detector strips cover it."),
+    "plateau": Site("Aristarchus Plateau", 26.5, -52.0, "large pyroclastic deposit",
+                    expect=("Fe-bearing glass",), radius_km=10.0,
+                    strips=("M3G20090516T040653", "M3G20090612T143522"),
+                    source="telescopic spectra: Pieters & Tompkins (2005), LPSC 1346"),
+    "rook": Site("Inner Rook massif, Orientale", -24.71, -99.42, "mountain ring of the Orientale basin",
+                 expect=("Plagioclase",), radius_km=5.0, min_pixels=9, strips=("M3G20090616T032653",),
+                 source="M3: Cheek et al. (2013), Figure 8",
+                 notes="Pure anorthosite in exposures that are often smaller than 1 km."),
+    "bullialdus": Site("Bullialdus central peak", -20.75, -22.26, "central peak of a 61 km crater",
+                       expect=("Low-Ca pyroxene",), main_pyroxene="Low-Ca pyroxene", radius_km=5.0,
+                       strips=("M3G20090610T070604",), source="M3: Klima et al. (2013), norite"),
+}
+
+SITES = {**APOLLO, **PUBLISHED}

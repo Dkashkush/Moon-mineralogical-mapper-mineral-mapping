@@ -9,7 +9,7 @@ from lunacorder.expert import ExpertSystem
 from lunacorder.identify import identify, resolve
 from lunacorder.library import build_library
 from lunacorder.m3 import M3Scene, fwhm_from_spacing, m3_global_wavelengths
-from lunacorder.sites import APOLLO, PYROXENES, Site
+from lunacorder.sites import APOLLO, PUBLISHED, PYROXENES, SITES, Site
 from lunacorder.validate import (
     distance_km,
     false_alarm_rate,
@@ -45,6 +45,27 @@ def test_apollo_sites_are_plausible():
         assert named <= {m.name for m in ExpertSystem.builtin().materials}
         assert not set(s.expect_absent) & {*s.expect, *s.expect_any}
         assert s.strips and all(detector_state(x) == "warm" and len(archive_urls(x)) == 6 for x in s.strips)
+
+
+def test_published_places_name_their_source():
+    known = {m.name for m in ExpertSystem.builtin().materials}
+    assert not set(APOLLO) & set(PUBLISHED) and set(SITES) == {*APOLLO, *PUBLISHED}
+    assert {m for s in PUBLISHED.values() for m in s.expect} == known - {"High-Ca pyroxene"}  # that one: Apollo 11, 17
+    for s in PUBLISHED.values():
+        assert s.source and set(s.expect) <= known and -180 <= s.lon <= 180
+        assert s.strips and all(len(archive_urls(x)) == 6 for x in s.strips)
+    assert not any(s.source for s in APOLLO.values())
+
+
+def test_small_exposures_are_judged_by_pixel_count(resolved):
+    pix = np.stack([absorbed(WL, BANDS["Olivine_SYN1_Fo90"], base=0.15)] * 9 + [absorbed(WL, [], base=0.15)] * 991)
+    lat, lon = np.full((1, 1000), 10.0), np.full((1, 1000), 5.0)
+    olivine = dict(name="x", lat=10.0, lon=5.0, setting="", expect=("Olivine",))
+    res = identify(pix[None], resolved)
+    checks = [site_summary(res, lon, lat, Site(**olivine, min_pixels=k))["checks"][0]["pass"] for k in (None, 9, 10)]
+    assert checks == [False, True, False]  # 0.9 % of the area is not 5 %, but it is nine pixels
+    far = Site(**{**olivine, "lat": 10.2}, radius_km=5.0)
+    assert [site_summary(res, lon, lat, far, radius_km=r)["pixels"] for r in (None, 10)] == [0, 1000]
 
 
 def test_locate_and_site_window(tmp_path):
@@ -167,7 +188,7 @@ def test_elevation_is_read_in_metres(tmp_path):
     np.testing.assert_allclose(scene.read_elevation(slice(0, 5)), 0.0, atol=0.1)
 
 
-def test_validate_site_end_to_end(tmp_path):
+def test_validate_site_end_to_end(tmp_path, monkeypatch):
     import json
 
     from lunacorder import sites
@@ -177,8 +198,11 @@ def test_validate_site_end_to_end(tmp_path):
     scene = M3Scene.from_folder(tmp_path / "M3", "m3g20090607t025544_v01")
     lon, lat = scene.read_lonlat()
     # a fake site on the synthetic high-Ca pyroxene rows (20-29)
-    sites.APOLLO["synthetic"] = Site("Synthetic HCP", float(lat[25, 10]), float(lon[25, 10]), "test",
-                                     expect=("High-Ca pyroxene",), expect_absent=("Mg-spinel",))
+    here = dict(lat=float(lat[25, 10]), lon=float(lon[25, 10]), setting="test")
+    monkeypatch.setitem(sites.SITES, "synthetic", Site("Synthetic HCP", **here, expect=("High-Ca pyroxene",),
+                                                       expect_absent=("Mg-spinel",)))
+    monkeypatch.setitem(sites.SITES, "paper", Site("Known olivine", **here, expect=("Olivine",), min_pixels=9,
+                                                   radius_km=0.5, source="Someone et al. (2020)"))
     lib = build_library(lab_spectra(), WL, fwhm_from_spacing(WL), required_range=(540, 2500))
     with pytest.warns(UserWarning):
         report = validate_site(tmp_path / "M3", "m3g20090607t025544_v01", lib, "synthetic", tmp_path / "out",
@@ -192,4 +216,10 @@ def test_validate_site_end_to_end(tmp_path):
     assert len(re.findall(r"\*\*\d+\.\d\*\*", text)) == len(report["threshold_sweep"])  # each rule in use is bold
     assert "| High-Ca pyroxene | present |" in text and "| Fe-bearing glass | not mapped |" in text
     json.loads((tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.json").read_text())
-    del sites.APOLLO["synthetic"]
+    # a place known from a paper names its source, and a mineral that is not found fails
+    with pytest.warns(UserWarning):
+        report = validate_site(tmp_path / "M3", "m3g20090607t025544_v01", lib, "paper", tmp_path / "out",
+                               half_lines=8, ensemble=False, figures=False)
+    text = (tmp_path / "out" / "m3g20090607t025544_v01_paper_validation.md").read_text()
+    assert "## Against published detections" in text and "Source: Someone et al. (2020)." in text
+    assert "9 pixels are enough" in text and [c["pass"] for c in report["near_site"]["checks"]] == [False]

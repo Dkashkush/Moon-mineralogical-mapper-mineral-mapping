@@ -1,10 +1,11 @@
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from lunacorder.expert import ExpertSystem
-from lunacorder.identify import identify, resolve, rival_materials
+from lunacorder.identify import _Feature, fit_feature, identify, resolve, rival_materials
 from lunacorder.library import build_library
 from lunacorder.m3 import fwhm_from_spacing, m3_global_wavelengths
 from synthetic import BANDS, absorbed, lab_spectra, scene_truth, write_scene
@@ -374,3 +375,23 @@ def test_a_material_with_a_tolerance_wins_if_it_fits_almost_as_well(library):
     assert name == "High-Ca pyroxene" and 0 < smaller < 0.01 < margin
     name, _, margin, _ = run(gap + 0.005)
     assert name == "Olivine" and 0 < margin < 0.01
+
+
+def test_fit_equals_the_original_tetracorder_code():
+    """Six real M3 pixels, fitted by Tetracorder's own Fortran (the data file says how) and by this package."""
+    data = json.loads((Path(__file__).parent / "data" / "tetracorder_bandmp.json").read_text())
+    wl, pixels = np.array(data["wavelengths_nm"]), np.array(list(data["pixels"].values()))
+    compared = 0
+    for f in data["features"]:
+        ref = np.array(f["reference_minus_1"])
+        feat = _Feature(f["band"], *(np.array(f[k]) for k in ("left", "right", "window")), ref, -ref.min(), 0.0)
+        fit, depth, _ = fit_feature(wl, pixels, feat)
+        their_fit, their_depth = np.array(f["fit"]), np.array(f["depth"])
+        band = (depth > 0) & (their_depth > 0)  # Tetracorder also fits inverted bands, with a negative depth
+        np.testing.assert_allclose(fit[band], their_fit[band], atol=1e-4)
+        good = band & (their_fit > 0.9)
+        # depth: ours is scaled through the continuum, theirs with a free offset, so only close
+        np.testing.assert_allclose(depth[good], their_depth[good], rtol=0.2)
+        compared += int(band.sum())
+        assert good.any()
+    assert compared >= 20

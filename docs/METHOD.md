@@ -87,6 +87,13 @@ R̂(λᵢ) = Σⱼ gᵢ(λⱼ) R(λⱼ) Δλⱼ / Σⱼ gᵢ(λⱼ) Δλⱼ,  wi
   is at least `min_reference_depth` (default 0.02) deep in it. Several splib07a plagioclase
   spectra (Fe-poor or very fine-grained) have 1.25 µm bands of 0.2–1 %. Such a band defines
   no usable shape, and scaling it up to a pixel's depth mostly fits noise.
+* **Lunar references.** 23 spectra come with the package
+  ([`lunar_references.csv`](../src/lunacorder/data/lunar_references.csv)) and are added to every library: olivine
+  from dunite 72415, troctolite 76535 and basalt 15555, plagioclase from anorthosites 15415, 60025, 65315 and
+  69955 and soil 62241, orange glass 74220 and 74002 and green glass 15401, and eight Mg-spinels made or chosen as lunar
+  analogues (Jackson et al., 2014; Cheek & Pieters, 2014). They are from the RELAB facility at Brown University, in the
+  public domain ([PDS Geosciences Node](https://doi.org/10.17189/1519032)). Leave them out with
+  `--no-lunar-references`.
 * **Consistency check.** The library is always built from the scene header. Identification
   refuses to run if library and scene wavelengths differ by more than 2 nm.
 
@@ -131,9 +138,17 @@ A material is detected when all of the following hold:
   everywhere, so an absolute limit alone is too permissive. For Mg-spinel the 1 µm band must
   be < 25 % of the 2 µm band depth (Pieters et al., 2011 describe spinel as having essentially
   no 1 µm band). On the real test area, the absolute rule alone gave 84 "spinel" pixels whose
-  spectra were weakly pyroxene-bearing soil; the ratio rule removes them.
+  spectra were weakly pyroxene-bearing soil; the ratio rule removes them;
+* where `or_max_ratio` is set, that limit rises with the material's own band. Olivine may show a 2 µm band of
+  up to 3 %, or up to 20 % of its 1 µm band if that is more, because returned lunar olivine has a trace of pyroxene
+  beside a very deep band;
+* every **present** band is at least `min_ratio` × as deep as the first feature. Pyroxene needs a 2 µm band at least
+  20 % as deep as its 1 µm band, glass 25 %. In laboratory spectra the ratio is 0.25 or more for lunar pyroxene, 0.30
+  or more for glass and 0.20 or less for olivine. In M3 pixels named pyroxene at the Apollo sites, 95 % have 0.23 or
+  more. Tetracorder calls this a feature-ratio constraint. Only the depth of the band is used, not its position,
+  which M3's calibration shifts.
 
-The absent-feature depth is not the noisy single-band minimum. It is the least-squares
+The depth of an absent or present band is not the noisy single-band minimum. It is the least-squares
 amplitude of a half-sine band template spanning that window's continuum. Fitting all bands
 at once suppresses noise: on the synthetic benchmark, the single-band version wrongly
 rejected 36–83 % of genuine olivine and spinel pixels at σ = 0.004.
@@ -152,15 +167,41 @@ and any rival that shows the band, detected or not. A name is called **clear** f
 three landing sites where the map shows both pyroxenes, a second orbit then gave the same name in 93–98 % of the
 cells, against 27–81 % below 0.03 ([VALIDATION.md](VALIDATION.md)).
 
+**Tolerance.** Glass is named if it passes its own rules and its fit is at most 0.04 below the best
+(`wins_within`). It is judged on two bands and pyroxene on one, so its fit is always a little lower. Without the
+tolerance, the glassy Aristarchus Plateau came out as a patchwork of glass and high-Ca pyroxene. Tetracorder has the
+same device, a tolerance between classes of materials.
+
 **Hard limits.** Tetracorder can also lower fit and depth gradually between two limits. `lunacorder` uses one
 limit for each.
 
+### Compared with Tetracorder's own code
+
+The band-fitting routine of Tetracorder, `bandmp.r` (R. N. Clark, 1990), was compiled unchanged from the
+[public source](https://github.com/PSI-edu/spectroscopy-tetracorder) and run on 3,000 real M3 pixels with 135
+references, 468,000 fits in all.
+
+* **Fit: identical** (differences below 0.00001 for every fit above 0.9) when `bandmp` includes the continuum bands,
+  as it does for single spectra. For image cubes Tetracorder leaves those bands out to save time; fits then differ by
+  0.01 to 0.05 (medians).
+* **Depth: close, not equal.** `lunacorder` scales the reference through the continuum, `bandmp` also allows an
+  offset. Its depths are 0.92 to 1.12 times those of `lunacorder`, depending on the mineral.
+
+A part of this comparison runs with every change of the code (`tests/data/tetracorder_bandmp.json`). A complete run of
+Tetracorder on M3 was not possible, because its public files hold no rules or library for M3.
+
 ### Limits in use
 
-The 1 µm minerals (olivine and the pyroxenes) need a band at least 5.5 % deep and a fit of at least 0.90.
-Corrected average mature highland soil has a 3.4 % deep 1 µm band (Apollo 16 soil 62231), so the depth
-limit is that soil plus about 2 points, the size of the ground-truth correction. The other limits are in
-[`lunar_m3.yaml`](../src/lunacorder/data/lunar_m3.yaml).
+| Mineral | Band depth at least | Fit at least | Why |
+|---|---|---|---|
+| Low-Ca, high-Ca pyroxene | 5.5 % (1 µm) | 0.90 | Mature highland soil already has a 3.4 % deep 1 µm band (Apollo 16 soil 62231); the limit is that plus about 2 points, the size of the ground-truth correction |
+| Olivine | 3 % (1 µm) | 0.90 | Its band is so much broader than that of soil that 3 % gives no false olivine in six complete Apollo windows |
+| Plagioclase | 2 % (1.25 µm) | 0.85 | Looser limits find nothing more at the Inner Rook massif |
+| Mg-spinel | 3 % (2 µm) | 0.95 | At 0.90, noisy single pixels of cold strips pass |
+| Glass | 4.5 % (mean of both bands) | 0.90 | Mature highland soil has about 3 % |
+
+They are set in [`lunar_m3.yaml`](../src/lunacorder/data/lunar_m3.yaml). [TEST_PLAN.md](TEST_PLAN.md) says when and why
+each was chosen.
 
 ## 4. Spectral parameters
 

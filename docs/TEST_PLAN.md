@@ -128,4 +128,10 @@ was changed because of it:
 | Mg-spinel | Compact patches on the Theophilus peaks in two strips, beside plagioclase and olivine. In cold Apollo strips, single noisy pixels passed as well | minimum fit 0.95 instead of 0.90 |
 | Plagioclase | Found at the Inner Rook massif: 9 pixels, 27 times denser than elsewhere. Looser limits add nothing | none |
 
+One more change came later the same day, **after** seven of the twelve held-out olivine points had been mapped but
+**before** any held-out place for plagioclase, glass, Mg-spinel or pyroxene: plagioclase now needs its 1.25 µm band to be more than
+a shoulder of a 1 µm band (depth ratio at most 0.6). It came from mixing laboratory olivine into real soil pixels, where coarse olivine
+from basalt 15555 was named plagioclase in a cold strip. It changes no result at the adjust places.
+The plagioclase separate of 60015 was dropped from the references at the same time, because it breaks this rule itself.
+
 At Theophilus the third strip (31 July, 09:21) failed: its coordinates are off by about 20 km. The pass marks stay as they were.
