@@ -20,6 +20,7 @@ M3 target mode, M3 global mode, or any other imaging spectrometer.
 
 from __future__ import annotations
 
+import csv
 import os
 import re
 import zipfile
@@ -388,10 +389,10 @@ def read_relab_folder(root: str | os.PathLike, catalog: dict[str, str] | None = 
 
 
 def read_lunar_references() -> list[Spectrum]:
-    """The spectra that come with the package: olivine, plagioclase and volcanic glass from returned
-    lunar samples, and Mg-spinel made or chosen as lunar analogues (``data/lunar_references.csv``)."""
+    """The spectra that come with the package: pyroxene, olivine, plagioclase and volcanic glass from
+    returned lunar samples, and Mg-spinel made or chosen as lunar analogues (``data/lunar_references.csv``)."""
     text = resources.files("lunacorder.data").joinpath("lunar_references.csv").read_text(encoding="utf-8")
-    rows = [line.split(",") for line in text.splitlines() if line and not line.startswith("#")]
+    rows = list(csv.reader(line for line in text.splitlines() if line and not line.startswith("#")))
     table = np.array([[float(v) for v in row] for row in rows[1:]])
     return [Spectrum(name, table[:, 0], table[:, i], "RELAB") for i, name in enumerate(rows[0]) if i]
 

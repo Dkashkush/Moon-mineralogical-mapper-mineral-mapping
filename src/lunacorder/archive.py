@@ -69,10 +69,10 @@ def _is_complete(image: Path) -> bool:
 def _fetch(url: str, path: Path, tries: int, wait_s: float, resume: bool = True) -> None:
     """Download ``url`` until the server has sent all of it, adding to what ``path`` already holds.
 
-    Asked to start in the middle of a large file, the archive first reads everything before that
-    point, about 7 MB a second, and gives up after 300 seconds (seen in December 2026). So the
-    wait grows with the size of the partial file, and if that fails twice, the file is read from
-    its beginning and the part we have is skipped.
+    Asked to start far inside a large file, the archive sometimes sends nothing and closes the
+    connection after some minutes, while it serves the same file from its beginning (seen in
+    December 2026). So after two failures the file is read from its beginning and the part we
+    have is skipped.
     """
     failures = 0
     while True:
@@ -82,7 +82,7 @@ def _fetch(url: str, path: Path, tries: int, wait_s: float, resume: bool = True)
         problem = "the connection dropped"
         try:
             ask = {"Range": f"bytes={have}-"} if have and not from_start else {}
-            wait = 60 if not ask else min(60 + have / 5e6, 330)
+            wait = 120 if ask else 60  # seconds
             with urllib.request.urlopen(urllib.request.Request(url, headers=ask), timeout=wait) as reply:
                 skip = 0
                 if reply.status == 206:  # the rest of the file

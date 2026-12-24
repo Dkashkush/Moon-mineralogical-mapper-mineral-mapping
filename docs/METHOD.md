@@ -87,13 +87,23 @@ R̂(λᵢ) = Σⱼ gᵢ(λⱼ) R(λⱼ) Δλⱼ / Σⱼ gᵢ(λⱼ) Δλⱼ,  wi
   is at least `min_reference_depth` (default 0.02) deep in it. Several splib07a plagioclase
   spectra (Fe-poor or very fine-grained) have 1.25 µm bands of 0.2–1 %. Such a band defines
   no usable shape, and scaling it up to a pixel's depth mostly fits noise.
-* **Lunar references.** 23 spectra come with the package
-  ([`lunar_references.csv`](../src/lunacorder/data/lunar_references.csv)) and are added to every library: olivine
-  from dunite 72415, troctolite 76535 and basalt 15555, plagioclase from anorthosites 15415, 60025, 65315 and
-  69955 and soil 62241, orange glass 74220 and 74002 and green glass 15401, and eight Mg-spinels made or chosen as lunar
-  analogues (Jackson et al., 2014; Cheek & Pieters, 2014). They are from the RELAB facility at Brown University, in the
-  public domain ([PDS Geosciences Node](https://doi.org/10.17189/1519032)). Leave them out with
-  `--no-lunar-references`.
+* **Lunar references.** 40 spectra come with the package
+  ([`lunar_references.csv`](../src/lunacorder/data/lunar_references.csv)) and are added to every library, unless it
+  already has them. They are from the RELAB facility at Brown University, in the public domain
+  ([PDS Geosciences Node](https://doi.org/10.17189/1519032)):
+
+  | Mineral | Spectra | Samples |
+  |---|---|---|
+  | Low-Ca pyroxene | 12 | rock 76015, soil 67701, breccia clast 60019 |
+  | High-Ca pyroxene | 5 | Luna 24 mare soil 24085 |
+  | Olivine | 5 | dunite 72415, troctolite 76535, mare basalt 15555 |
+  | Plagioclase | 7 | anorthosites 15415, 60025, 65315 and 69955, highland soil 62241 |
+  | Volcanic glass | 3 | orange glass 74220 and 74002, green glass 15401 |
+  | Mg-spinel | 8 | synthetic and natural spinels, pure and mixed with plagioclase, measured as lunar analogues (Jackson et al., 2014; Cheek & Pieters, 2014) |
+
+  **They are enough on their own.** At the Apollo sites and the published mineral places, the 40 spectra alone and a
+  library of 1,866 name the same mineral in 98 to 100 % of the pixels that both name. The larger library names slightly
+  more pixels, most of all on the Apollo 17 valley floor in June (82 against 68 %).
 * **Consistency check.** The library is always built from the scene header. Identification
   refuses to run if library and scene wavelengths differ by more than 2 nm.
 

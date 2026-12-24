@@ -38,7 +38,8 @@ def build_scene_library(scene_header: str | Path, out: str | Path, usgs: str | P
     different grid than the image.
 
     ``lunar_references`` adds the returned-sample and Mg-spinel spectra that come with the
-    package, unless the same RELAB spectrum was already read.
+    package, unless the same RELAB spectrum was already read. They cover all six minerals, so
+    ``usgs``, ``relab`` and ``extra`` are optional.
     """
     img = EnviImage.open(scene_header, scene_header) if str(scene_header).lower().endswith(".hdr") \
         else EnviImage.open(scene_header)
@@ -63,7 +64,7 @@ def build_scene_library(scene_header: str | Path, out: str | Path, usgs: str | P
         spectra += read_relab_folder(relab)
     for path in extra or []:
         spectra.append(read_two_column(path))
-    if not spectra:
+    if not spectra and (usgs or relab or extra or not lunar_references):
         raise ValueError("No reference spectra were read; check the library paths")
     if lunar_references:
         have = {s.name.rpartition("[")[2] for s in spectra}
