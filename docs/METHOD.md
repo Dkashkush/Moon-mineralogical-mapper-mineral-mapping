@@ -175,7 +175,9 @@ any materials of one group with the same feature windows.
 **Margin.** (F_best − F_second) / F_best, where F_second is the best fit among the other detected materials
 and any rival that shows the band, detected or not. A name is called **clear** from a margin of 0.03 up. At the
 three landing sites where the map shows both pyroxenes, a second orbit then gave the same name in 93–98 % of the
-cells, against 27–81 % below 0.03 ([VALIDATION.md](VALIDATION.md)).
+cells, against 27–83 % below 0.03. Olivine, plagioclase and Mg-spinel must also have a band of a certain depth to
+count as clear (`clear_depth`: 5.5, 4 and 4 %), because other orbits confirm weaker ones less often
+([VALIDATION.md](VALIDATION.md)). The groups file has a band for each: the margin, and whether the name is clear.
 
 **Tolerance.** Glass is named if it passes its own rules and its fit is at most 0.04 below the best
 (`wins_within`). It is judged on two bands and pyroxene on one, so its fit is always a little lower. Without the
@@ -224,10 +226,10 @@ the M3 IBD products (Mustard et al., 2011):
 | IBD2000 | 1530–1590 | 2450–2500 | 1660–2500 |
 | IBD1250 | 930–1010 | 1520–1660 | 1110–1390 |
 
-## 5. Independent cross-checks (SAM + SID, LSMA, CEM)
+## 5. Other methods for comparison (SAM + SID, LSMA, CEM)
 
-Feature fitting is the primary identification. Three whole-spectrum methods from the
-project's earlier notebooks run alongside it as independent evidence (`ensemble=True`):
+Feature fitting makes the identification. Three whole-spectrum methods from the project's earlier
+notebooks run alongside it (`ensemble=True`):
 
 * **SAM + SID.** Pixel and reference spectra are processed identically: Savitzky–Golay
   smoothing (7 bands, order 2; Savitzky & Golay, 1964), then upper-convex-hull continuum
@@ -254,14 +256,27 @@ project's earlier notebooks run alongside it as independent evidence (`ensemble=
   when the target is absent.
 
 SAM, SID and LSMA always assign some library spectrum, even to featureless pixels; they have
-no "none" answer. They therefore cannot replace feature fitting. They only confirm it. For
-each pixel detected by feature fitting, the **consensus** product (0–3) counts how many of
-the three methods name the same material, and `*_crosscheck.csv` gives agreement per material
-(CONFIRMED ≥ 70 %, PARTLY ≥ 50 %, else UNCONFIRMED). Weak bands in mature soil are rarely
-confirmed by whole-spectrum methods. On the first real test area SAM + SID named low-Ca pyroxene in
-26 % of the pixels where feature fitting found it, but also in 23 % of the others, so there it neither
-confirms nor contradicts the map. Compare the two rates before counting agreement as evidence, and treat
-disagreement as "unconfirmed", not as an error.
+no "none" answer. They therefore cannot replace feature fitting. For each pixel detected by feature
+fitting, the **consensus** product (0–3) counts how many of the three methods name the same material,
+and `*_crosscheck.csv` gives the agreement per material.
+
+**They are weak judges.** Where the mineral is certain, on average only 0.1 to 0.4 of the three agree:
+
+| Place | Mineral | SAM + SID, there / elsewhere | LSMA | CEM |
+|---|---|---|---|---|
+| Apollo 15 plain | high-Ca pyroxene | 12 / 0 % | 1 % | 0 % |
+| Apollo 14 | low-Ca pyroxene | 22 / 19 % | 0 % | 0 % |
+| Bullialdus peak | low-Ca pyroxene | 20 / 8 % | 8 % | 1 % |
+| Copernicus peaks | olivine | 28 / 0 % | 0 % | 0 % |
+| Aristarchus rim | olivine | 42 / 0 % | 0 % | 0 % |
+| Theophilus peaks | Mg-spinel | 11 / 0 % | 0 % | 6 % |
+| Theophilus peaks | plagioclase | 10 / 0 % | 0 % | 6 % |
+| Aristarchus Plateau | glass | 13 / 2 % | 0 % | 0 % |
+
+So low agreement says nothing against a detection. Only SAM + SID carries some weight, and only where it names the
+mineral much more often inside the mapped area than elsewhere. `*_crosscheck.csv` then says "SAM+SID agrees" (at least
+5 % and 5 times the rate elsewhere), otherwise "no evidence either way". Even that is no proof: SAM + SID also agrees
+with the doubtful olivine on the peak of Tsiolkovskiy ([VALIDATION.md](VALIDATION.md)).
 
 ## 6. Map projection
 
@@ -284,13 +299,17 @@ within one cell width. The CRS is the IAU Moon 2015 sphere (R = 1737.4 km).
 * Residual thermal emission in warm (low-latitude, near-noon) scenes changes reflectance
   near 2.5 µm, where every 2 µm feature has its right continuum (Li & Milliken, 2016). 2 µm
   band depths are least reliable there.
-* Possible confusions to check with real spectra:
-  * HCP-rich mature soil with a very weak 2 µm band against olivine (both have broad 1 µm
-    bands). The olivine rule only limits the 2 µm band to an absolute 0.03.
-  * Olivine against plagioclase: olivine's composite band includes a 1.25 µm component. The
-    per-material maps can show both, and the group winner (usually olivine) decides.
-  * Mg-spinel references are matched by the name "spinel". Chromite, hercynite and magnetite
-    are excluded, but Cr-rich spinels are not.
+* **Glass needs to cover much of the ground.** Mixed into real M3 soil pixels, orange glass 74220 is only named from
+  about 70 % of the area up, and green glass 15401 from 30 %. The glass beads in the soils of Apollo 15 and 17 are
+  therefore missed, and crystallised black beads have no glass band at all.
+* **Weak bands can be false.** Along the left edge of one of the test strips, a calibration error makes a false 1 µm
+  band of 3–4 %, as deep as the olivine limit. Weak detections are marked "not clear" (see Margin); a second strip
+  settles them.
+* Confusions that remain in laboratory spectra: 3 of 134 references get the wrong name when their own sample is left
+  out: olivine HS420.1B (named glass), augite WS592 (named olivine) and the synthetic glass K-2294 (named Mg-spinel).
+* Mg-spinel references are matched by the name "spinel". Chromite, hercynite and magnetite are excluded, but Cr-rich
+  spinels are not. The chromite-like spinels reported at Sinus Aestuum have not been tried; the map would probably
+  call them Mg-spinel.
 
 ## References
 

@@ -94,6 +94,26 @@ Version 0.1.2 found no high-Ca pyroxene on the Apollo 17 valley floor, which is 
 | Streaks left after destriping | single columns off by up to 4 points of band depth, because their response drifts along the strip | second, local destriping step (METHOD §1) |
 | Edge columns of the first test area blamed on the detector | 30 % low-Ca pyroxene in columns 270–303 against 9 % elsewhere had been called an artefact. With both destriping steps the patch is still there, and the ground gets darker as the band gets deeper, which destriping cannot cause | probably real; only one strip covers it, so not confirmed |
 
+## Found by testing where the other minerals occur (v0.3.0)
+
+Olivine, plagioclase, Mg-spinel and glass had only been checked for being absent. [VALIDATION.md](VALIDATION.md) has the tests, and
+[TEST_PLAN.md](TEST_PLAN.md) what was expected beforehand.
+
+| Problem in v0.2.0 | Evidence | Handling |
+|---|---|---|
+| Lunar olivine named glass or pyroxene | returned olivine from 72415 and 15555, in the laboratory and mixed into real M3 pixels | the 2 µm band is compared with the 1 µm band |
+| No Mg-spinel reference in any library | the mineral was skipped with a warning | 40 lunar references come with the package; no other library is needed |
+| Weak olivine missed | bands of 3–5 % at the Moscoviense craters | depth limit 3 % |
+| Glass and pyroxene in a patchwork on one deposit | Aristarchus Plateau: 24 and 37 % glass, the rest high-Ca pyroxene | a tolerance of 0.04 in fit for glass, as Tetracorder has between classes |
+| Noisy single pixels named Mg-spinel | cold strips at the Apollo sites | minimum fit 0.95 |
+| Olivine named plagioclase | olivine from 15555 mixed into a cold strip | the 1.25 µm band must be more than a shoulder of a 1 µm band |
+| "Mg-spinel 38 %" in the sensitivity table of the Apollo 17 report | the table left out the band rules | it now follows every rule |
+| Correct detections called "UNCONFIRMED" | where minerals are certain, the other three methods agree in 0.1 to 0.4 of 3 cases | the label is gone; the file compares SAM+SID inside and outside the mapped area |
+| An interrupted download could not be continued | the archive sometimes sends nothing for a request that starts far inside a large file | after two failures the file is read from its beginning |
+
+Two mistakes of the test itself are recorded in the plan: a strip said to be off by "about 20 km" is off by 37 km, and the point used for
+Sulpicius Gallus was the crater, not the deposit.
+
 ## References to re-check
 
 Several reference entries in the conversation summaries pair an author and year with the

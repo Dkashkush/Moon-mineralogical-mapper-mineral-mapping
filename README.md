@@ -14,37 +14,38 @@ group. It adds two things Tetracorder lacks: **per-pixel depth uncertainty** and
 | Language / install | Fortran + davinci, Linux only | `pip install`, runs anywhere incl. Google Colab |
 | Rules (expert system) | command files | readable YAML ([`lunar_m3.yaml`](src/lunacorder/data/lunar_m3.yaml)) |
 | Outputs | fit, depth, fit×depth, group maps | same, plus 1σ depth uncertainty, ambiguity margin, GeoTIFF |
-| Library | specpr | USGS splib07a ASCII, RELAB `.tab`, any 2-column text |
+| Library | specpr | 40 lunar reference spectra included; also reads USGS splib07a, RELAB `.tab` and 2-column text |
 
 ![Mineral map of the Apollo 17 landing site](docs/figures/apollo17_M3G20090107T011405.png)
 
 *The Apollo 17 landing site. High-Ca pyroxene (orange) lies on the basalt floor of the valley and low-Ca
 pyroxene (blue) on the mountains around it, which is what the returned samples show.*
 
-## Checked against the Apollo samples
+## Checked where the minerals are known
 
-| Site | The samples say | Map within 3 km of the lunar module |
+| Mineral | Where | Result |
 |---|---|---|
-| Apollo 11 | high-Ca pyroxene | high-Ca 93 %, low-Ca 1 % |
-| Apollo 12 | either pyroxene | high-Ca 100 % in one strip; in the other 20 % high-Ca and 17 % low-Ca, mostly unclear |
-| Apollo 14 | low-Ca pyroxene | low-Ca 99 % and 91 %, no high-Ca |
-| Apollo 15 | either on the plain, low-Ca on the mountains | plain mostly high-Ca, mountains mostly low-Ca |
-| Apollo 16 | no high-Ca pyroxene, no olivine | nothing detected |
-| Apollo 17 | high-Ca pyroxene on the valley floor | high-Ca 55 % and 81 %, low-Ca 4 % and 0 % |
+| Low-Ca and high-Ca pyroxene | six Apollo sites, against the returned samples; central peaks of Bullialdus and Tycho | the right one dominates at every site |
+| Mg-spinel | Moscoviense, where it was discovered on the Moon | found, in the same small patches in two orbits |
+| Olivine | 12 points that Kaguya and M3 both found | found at 6 of the 9 mapped so far; random points would count in 6 % of the cases |
+| Plagioclase (pure anorthosite) | central peaks of Humboldt, Tsiolkovskiy and Jackson | found at all three |
+| Volcanic glass | Mare Humorum, Sulpicius Gallus, Oppenheimer | found at the first two; missed at Oppenheimer |
 
-Strips taken while M3's detector was warm. Two figures are two strips. Apollo 17 was used to set the rules,
-and Apollo 11, 12, 14 and 15 were not. Strips from the cold periods are not reliable for telling the two
-pyroxenes apart. The full results, including the failures, are in [`docs/VALIDATION.md`](docs/VALIDATION.md).
+None of these places was used to set the rules, except Apollo 16 and 17. For everything but the Apollo sites, the places and the pass marks were
+[published first](docs/TEST_PLAN.md) and mapped afterwards. The full results, including the failures, are in
+[`docs/VALIDATION.md`](docs/VALIDATION.md).
 
-**Which names can be trusted?** Every named pixel has a margin: how much better the winning mineral fits than the
-runner-up. Where it was 0.03 or more, a second orbit over the same ground gave the same pyroxene in 93–98 % of
-the cells. Below that, the map says "pyroxene" but not reliably which one.
+![Mineral map of the western ring of the Moscoviense basin](docs/figures/moscoviense_M3G20081229T101650.png)
 
-## Status
+*Moscoviense, on the far side. Along the foot of the basin's inner ring, the map finds small patches of Mg-spinel (pink), olivine (green) and
+low-Ca pyroxene (blue), the three minerals reported there when Mg-spinel was discovered.*
 
-Version 0.2, under active development. The two pyroxenes have been checked at all six Apollo landing
-sites. Olivine, plagioclase, glass and Mg-spinel have only been checked for being *absent* there, so
-treat detections of those minerals as candidates and look at their spectra.
+**Know the limits.**
+* Use strips taken while M3's detector was warm. Cold ones miss pyroxene and mix up its two types; the program warns you.
+* Every named pixel is marked as *clear* or not. Where a pyroxene name is clear, a second orbit gave the same one in 93–98 % of the cells. Treat
+  the others as candidates.
+* Glass is only seen where it covers a large part of the ground.
+* Olivine next to plagioclase can be a mixture of plagioclase and pyroxene.
 
 ## What it produces
 
@@ -52,16 +53,16 @@ For a scene `m3g20090607t025544_v01` the `map` command writes:
 
 | File | Content |
 |---|---|
-| `*_groups.img` / `*_groups_map.tif` | best-matching material per pixel, its fit × depth, and the margin (trust the name from 0.03 up) |
+| `*_groups.img` / `*_groups_map.tif` | best-matching material per pixel, its fit × depth, the margin over the runner-up, and whether the name is clear |
 | `*_fit_depth.img` / `*_fit_depth_map.tif` | Tetracorder fit × depth image for every material |
 | `*_fit.img`, `*_depth.img`, `*_sigma.img` | shape fit, fitted band depth and 1σ depth uncertainty per material |
 | `*_parameters.img` / `*_parameters_map.tif` | IBD1000, IBD2000, IBD1250, R1580 |
 | `*_mineral_map.png` | quick-look class map |
 | `*_spectra.png` | M3 spectra of the strongest detections vs. fitted reference, per feature |
 | `*_ibd.png` | standard M3 IBD colour composite |
-| `*_samsid.img`, `*_lsma.img`, `*_cem.img` | SAM + SID matches, LSMA fractions + RMSE, CEM scores (independent cross-checks) |
+| `*_samsid.img`, `*_lsma.img`, `*_cem.img` | SAM + SID matches, LSMA fractions + RMSE, CEM scores (other methods, for comparison) |
 | `*_consensus.img` / `*_consensus_map.tif` | how many of SAM+SID, LSMA and CEM agree with feature fitting (0–3) |
-| `*_crosscheck.csv` | agreement between methods per mineral (CONFIRMED / PARTLY / UNCONFIRMED) |
+| `*_crosscheck.csv` | agreement between methods per mineral. Low agreement says nothing against a detection: it is low even where the mineral is certain |
 | `*_mineral_map_projected.png` | publication map: lat/lon grid, scale bar, north arrow, legend |
 | `*_summary.csv`, `*_run.json` | detections per mineral and how many names are clear; every setting, band and reference used |
 | `*_methods.md` | draft methods paragraph written from the settings actually used |
@@ -74,11 +75,9 @@ equirectangular grid in the Moon 2015 geographic CRS (R = 1737.4 km).
 ```bash
 pip install "lunacorder[geo] @ git+https://github.com/Dkashkush/Moon-mineralogical-mapper-mineral-mapping"
 
-# 1. Convolve lab spectra to *your scene's own* band centres
-lunacorder build-library \
-    --scene-header M3_Project/m3g20090607t025544_v01_rfl.hdr \
-    --usgs ASCIIdata_splib07a.zip --relab Relab_lunar_mineral_spectra.zip \
-    --out m3_library.npz
+# 1. Convolve the reference spectra to *your scene's own* band centres
+lunacorder build-library --scene-header M3_Project/m3g20090607t025544_v01_rfl.hdr --out m3_library.npz
+#    (optional: add --usgs ASCIIdata_splib07a.zip and --relab my_relab_spectra.zip)
 
 # (optional) cut a small, shareable test area: ~18 MB for 150 lines
 lunacorder subset --folder M3_Project --scene m3g20090607t025544_v01 --rows 3000:3150 --out test_area/
@@ -87,7 +86,7 @@ lunacorder subset --folder M3_Project --scene m3g20090607t025544_v01 --rows 3000
 lunacorder map --folder M3_Project --scene m3g20090607t025544_v01 \
     --library m3_library.npz --rows 3000:4500 --out results/
 
-# 3. Check a strip that covers an Apollo landing site against the returned samples
+# 3. Check a strip at a place where the minerals are known (an Apollo site, copernicus, theophilus, ...)
 lunacorder validate --folder M3_Apollo17 --scene M3G20090107T011405_V01 \
     --library apollo17_library.npz --site apollo17 --out validation/
 ```
@@ -108,8 +107,9 @@ import sys; sys.path.insert(0, '/content/lunacorder/src')
   1.5 GB). By hand, you need `*_rfl.img/.hdr` (reflectance, Level 2), plus `*_loc.img/.hdr` (coordinates) and
   `*_obs.img/.hdr` (geometry) from the Level 1B product of the same scene. The L1B version number
   may differ (e.g. `_V03_LOC` next to `_V01_RFL`); it is matched automatically.
-* **Reference spectra:** [USGS splib07a](https://doi.org/10.5066/F7RR1WDJ) ASCII data, and
-  optionally [RELAB](https://sites.brown.edu/relab/) lunar sample spectra.
+* **Reference spectra: none.** The package brings 40 spectra of returned lunar samples and Mg-spinel, enough for all
+  six minerals ([list](docs/METHOD.md)). You can add [USGS splib07a](https://doi.org/10.5066/F7RR1WDJ) and more
+  [RELAB](https://sites.brown.edu/relab/) spectra; at the test sites that hardly changed the maps.
 
 ## How it works
 
@@ -127,7 +127,7 @@ import sys; sys.path.insert(0, '/content/lunacorder/src')
    * check absent-feature rules (for example, olivine must *not* show a 2 µm band),
    * in each group, keep the passing material with the highest fit, unless the other pyroxene fits better
      and only just misses a limit. Then the pixel stays unnamed.
-5. **Cross-check** with SAM + SID, LSMA and CEM, and count per pixel how many agree.
+5. **Compare** with SAM + SID, LSMA and CEM, and count per pixel how many agree.
 6. **Write** image-geometry stacks, map-projected GeoTIFFs, figures, a JSON run log and a
    draft methods paragraph.
 
@@ -139,9 +139,8 @@ The full method, equations and references are in [`docs/METHOD.md`](docs/METHOD.
 ### Minerals in the built-in lunar expert system
 
 Olivine · low-Ca pyroxene · high-Ca pyroxene · crystalline plagioclase (1.25 µm) ·
-Mg-spinel · Fe-bearing volcanic glass (when a glass reference such as RELAB 74220 is in the
-library). Ilmenite and other opaque phases have no diagnostic NIR bands and cannot be
-identified by feature fitting.
+Mg-spinel · Fe-bearing volcanic glass. Ilmenite and other opaque phases have no diagnostic NIR bands and
+cannot be identified by feature fitting.
 
 ## Validation
 
@@ -152,27 +151,23 @@ float32, −999 fill, PDS header quirks) built from known absorption bands:
 
 | Gaussian noise (σ, reflectance ≈ 0.12–0.22) | Olivine | LCP | HCP | Plagioclase | Mg-spinel | False positives (featureless) |
 |---|---|---|---|---|---|---|
-| 0.002 | 100 % | 100 % | 100 % | 100 % | 100 % | 0 % |
-| 0.004 | 100 % | 100 % | 100 % | 88 % | 100 % | 0 % |
-| 0.008 | 98 % | 96 % | 96 % | 4 % | 97 % | 0 % |
+| 0.002 | 100 % | 100 % | 99 % | 100 % | 100 % | 0 % |
+| 0.004 | 100 % | 100 % | 93 % | 88 % | 100 % | 0 % |
+| 0.008 | 100 % | 96 % | 74 % | 4 % | 92 % | 0 % |
 
 These synthetic bands are 12–40 % deep, far deeper than in lunar soil, so the table tests the arithmetic and
 not the detection of weak bands on the Moon. Plagioclase, the weakest, drops out first as noise increases:
 the tool reports nothing rather than guessing.
 
-`lunacorder validate --site apollo17 ...` maps the area around an Apollo landing site and reports:
-1. detections near the site against the minerals in the returned samples;
-2. where there is relief, the plain against the mountains beside it;
-3. false alarms on featureless versions of the real pixels (0.00 % for every mineral at all six sites);
+`lunacorder validate --site moscoviense ...` maps the area around a place where the minerals are known (an Apollo landing site, or one of
+seven places from published work) and reports:
+1. detections near the place against the minerals that are there;
+2. where a mare plain lies beside mountains, the plain against the mountains;
+3. false alarms on featureless versions of the real pixels (0.00 % for every mineral at every place);
 4. how the detected area changes with the limits in use.
 
-[`docs/VALIDATION.md`](docs/VALIDATION.md) has the results for 21 strips over the six sites.
-
-Still to do on real data:
-* compare with published detections where the other minerals *are* present: Mg-spinel at Moscoviense
-  (Pieters et al., 2011), olivine around Copernicus and Aristarchus, and pure anorthosite in the Orientale
-  rings;
-* run Tetracorder itself on the same scene and compare.
+The band fitting gives the same fits as Tetracorder's own Fortran routine, compared on 3,000 real M3 pixels
+([METHOD.md](docs/METHOD.md)). A complete Tetracorder run on M3 was not possible, because its public files hold no rules for M3.
 
 ## Development
 
