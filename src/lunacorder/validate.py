@@ -45,8 +45,12 @@ def locate(scene, lat: float, lon: float, chunk: int = 2000) -> tuple[int, int, 
     return best
 
 
-def site_window(scene, site: Site, half_lines: int = 60) -> tuple[slice, dict]:
-    """Row window centred on a site, plus a small description (raises if the site is off-scene)."""
+def site_window(scene, site: Site, half_lines: int | None = None) -> tuple[slice, dict]:
+    """Row window centred on a site (default: the site's own size), plus a small description.
+
+    Raises ValueError if the site is off-scene.
+    """
+    half_lines = site.half_lines if half_lines is None else half_lines
     row, col, dist = locate(scene, site.lat, site.lon)
     lo, la = scene.read_lonlat(slice(row, row + 1))
     pixel_km = float(np.nanmedian(distance_km(la[0, :-1], lo[0, :-1], la[0, 1:], lo[0, 1:])))
@@ -136,6 +140,7 @@ def site_summary(result: IdentificationResult, lon: np.ndarray, lat: np.ndarray,
     def add(label, expected, percent, ok, names):
         tested = not all(m in untested for m in names)
         checks.append({"material": label, "expected": expected, "percent": percent if tested else float("nan"),
+                       "pixels": round(sum(found.get(m, 0.0) for m in names) * n / 100.0),
                        "tested": tested, "pass": bool(ok) if tested else None})
 
     for m in site.expect:

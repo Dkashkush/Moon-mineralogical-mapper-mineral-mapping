@@ -62,8 +62,9 @@ def test_small_exposures_are_judged_by_pixel_count(resolved):
     lat, lon = np.full((1, 1000), 10.0), np.full((1, 1000), 5.0)
     olivine = dict(name="x", lat=10.0, lon=5.0, setting="", expect=("Olivine",))
     res = identify(pix[None], resolved)
-    checks = [site_summary(res, lon, lat, Site(**olivine, min_pixels=k))["checks"][0]["pass"] for k in (None, 9, 10)]
-    assert checks == [False, True, False]  # 0.9 % of the area is not 5 %, but it is nine pixels
+    checks = [site_summary(res, lon, lat, Site(**olivine, min_pixels=k))["checks"][0] for k in (None, 9, 10)]
+    assert [c["pass"] for c in checks] == [False, True, False]  # 0.9 % of the area is not 5 %, but it is nine pixels
+    assert checks[1]["pixels"] == 9
     far = Site(**{**olivine, "lat": 10.2}, radius_km=5.0)
     assert [site_summary(res, lon, lat, far, radius_km=r)["pixels"] for r in (None, 10)] == [0, 1000]
 
@@ -239,3 +240,4 @@ def test_validate_site_end_to_end(tmp_path, monkeypatch):
     text = (tmp_path / "out" / "m3g20090607t025544_v01_paper_validation.md").read_text()
     assert "## Against published detections" in text and "Source: Someone et al. (2020)." in text
     assert "9 pixels are enough" in text and [c["pass"] for c in report["near_site"]["checks"]] == [False]
+    assert "| Olivine | present | 0 pixels (0.00 %) | FAIL |" in text

@@ -236,7 +236,8 @@ def _plot_parameters(params: dict, path: Path):
 
 
 def validate_site(folder: str | Path, scene_id: str, library: str | Path | SpectralLibrary, site: str,
-                  outdir: str | Path, half_lines: int = 90, radius_km: float | None = None, **map_kwargs) -> dict:
+                  outdir: str | Path, half_lines: int | None = None, radius_km: float | None = None,
+                  **map_kwargs) -> dict:
     """Map the area around a known site (:data:`lunacorder.sites.SITES`) and write a validation report.
 
     The report combines: detections near the site vs. what the returned samples or published
@@ -307,6 +308,8 @@ def _validation_markdown(report: dict, site) -> str:
               "| Material | Expected | Found within radius | Result |", "|---|---|---|---|"]
     for c in near["checks"]:
         found = f"{c['percent']:.1f} %" if c["tested"] else "-"
+        if site.min_pixels is not None and c["tested"] and c["expected"] == "present":
+            found = f"{c['pixels']} pixels ({c['percent']:.2f} %)"
         lines.append(f"| {c['material']} | {c['expected']} | {found} | {_verdict(c['pass'])} |")
     if any(not c["tested"] for c in near["checks"]):
         lines += ["", "NOT TESTED: the library has no usable reference for that mineral, so the map "

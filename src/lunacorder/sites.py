@@ -38,6 +38,7 @@ class Site:
     plain_and_mountains: bool = False  # mare plain beside highland mountains: compare the two
     radius_km: float = 3.0  # how far from the point pixels are counted
     min_pixels: int | None = None  # small exposures: this many pixels count as present, not 5 % of the area
+    half_lines: int = 90  # lines to map before and after the point
     source: str = ""  # who found the minerals there; empty for the returned samples
     strips: tuple[str, ...] = field(default_factory=tuple)  # M3 strips that cover it, best first (warm if any)
 
@@ -95,6 +96,12 @@ PUBLISHED = {
                        strips=("M3G20090203T160452", "M3G20090731T045352"),
                        source="M3: Dhingra et al. (2011), LPSC 2388",
                        notes="Only cold-detector strips cover it."),
+    "moscoviense": Site("Moscoviense, western ring", 26.5, 144.0, "inner ring of the Moscoviense basin, far side",
+                        expect=("Mg-spinel", "Olivine", "Low-Ca pyroxene"), radius_km=45.0, min_pixels=9,
+                        half_lines=300, strips=("M3G20081229T101650", "M3G20090125T172601"),
+                        source="M3: Pieters et al. (2010), LPSC 1854",
+                        notes="Where Mg-spinel was first found on the Moon: small patches of spinel, olivine and "
+                              "orthopyroxene along the ring. High-Ca pyroxene is the mare to the east."),
     "plateau": Site("Aristarchus Plateau", 26.5, -52.0, "large pyroclastic deposit",
                     expect=("Fe-bearing glass",), radius_km=10.0,
                     strips=("M3G20090516T040653", "M3G20090612T143522"),

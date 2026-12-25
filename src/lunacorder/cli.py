@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> None:
     v.add_argument("--library", required=True)
     v.add_argument("--site", required=True, choices=sorted(SITES),
                    help="an Apollo landing site, or a place where published work found a mineral")
-    v.add_argument("--half-lines", type=int, default=90)
+    v.add_argument("--half-lines", type=int, help="lines to map before and after the point (default: the site's own)")
     v.add_argument("--radius-km", type=float, help="default: the site's own radius (3 km at the landing sites)")
     v.add_argument("--out", required=True)
 
