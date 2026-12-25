@@ -73,6 +73,7 @@ materials:
     min_fit: 0.90
     min_depth: 0.03           # no false olivine in six Apollo windows at this limit, highlands included
     min_snr: 3
+    clear_depth: 0.055        # another orbit confirms 60-76 % of the shallower ones, 90-97 % of the deeper ones
 
   - name: Low-Ca pyroxene
     group: mafic
@@ -147,6 +148,7 @@ materials:
     min_fit: 0.85
     min_depth: 0.02
     min_snr: 3
+    clear_depth: 0.04        # another orbit confirms 65-88 % of the shallower ones, 93-100 % of the deeper ones
     notes: >-
       Only crystalline plagioclase with minor Fe shows the 1.25 um band; maps
       the purest anorthosites (PAN), not total plagioclase abundance.
@@ -172,6 +174,7 @@ materials:
     min_fit: 0.95             # at 0.90, single noisy pixels of cold strips passed; at Theophilus this keeps 80-90 %
     min_depth: 0.03
     min_snr: 3
+    clear_depth: 0.04        # another orbit confirms 48-99 % of the shallower ones, 85-100 % of the deeper ones
 
   - name: Fe-bearing glass
     group: mafic

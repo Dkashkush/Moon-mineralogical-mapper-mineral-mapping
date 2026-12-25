@@ -271,7 +271,8 @@ class IdentificationResult:
     best_reference: np.ndarray  # (M, rows, cols) library index of best reference, -1 if none
     group_class: np.ndarray  # (G, rows, cols) material with the highest fit, index + 1; 0 = nothing detected
     group_score: np.ndarray  # (G, rows, cols) fit x depth of that material
-    group_margin: np.ndarray  # (G, rows, cols) (best fit - runner-up's fit) / best fit; clear from CLEAR_MARGIN up
+    group_margin: np.ndarray  # (G, rows, cols) (best fit - runner-up's fit) / best fit
+    group_clear: np.ndarray  # (G, rows, cols) margin >= CLEAR_MARGIN and band as deep as the mineral's clear_depth
     reference_names: list[str] = field(default_factory=list)
     # (M, rows, cols) whether the best reference meets every rule except the fit and depth limits
     other_rules_met: np.ndarray | None = None
@@ -376,6 +377,8 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
     g_class = np.zeros((len(groups), n_pix), np.int16)
     g_score = np.zeros((len(groups), n_pix), np.float32)
     g_margin = np.zeros((len(groups), n_pix), np.float32)
+    g_clear = np.zeros((len(groups), n_pix), bool)
+    clear_depth = np.array([m.clear_depth for m in expert.materials], np.float32)
     for gi, g in enumerate(groups):
         members = expert.materials_in(g)
         if not members:
@@ -398,6 +401,8 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         g_score[gi] = np.where(named, np.take_along_axis(fd, winner[None], axis=0)[0], 0.0)
         with np.errstate(invalid="ignore", divide="ignore"):
             g_margin[gi] = np.where(named, (own - np.maximum(second, rival)) / own_fit, 0.0)
+        deep = np.take_along_axis(depth, winner[None], axis=0)[0] >= clear_depth[winner]
+        g_clear[gi] = named & deep & (g_margin[gi] >= CLEAR_MARGIN)
 
     def img(a):
         return a.reshape(a.shape[:-1] + shape2d)
@@ -408,5 +413,6 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         fit=img(fit), depth=img(depth), sigma=img(sigma), fit_depth=img(fd),
         best_reference=img(best_ref),
         group_class=img(g_class), group_score=img(g_score), group_margin=img(g_margin),
+        group_clear=img(g_clear),
         other_rules_met=img(other_rules),
     )

@@ -395,3 +395,16 @@ def test_fit_equals_the_original_tetracorder_code():
         compared += int(band.sum())
         assert good.any()
     assert compared >= 20
+
+
+def test_a_shallow_olivine_band_is_named_but_not_clear(library):
+    """Other orbits confirm olivine less often where its band is shallower than 5.5 %."""
+    with pytest.warns(UserWarning):
+        r = resolve(ExpertSystem.builtin(), library, WL, GOOD)
+    bands = BANDS["Olivine_SYN1_Fo90"]
+    pixels = np.stack([absorbed(WL, [(c, w, share * d) for c, w, d in bands], base=0.15) for share in (0.09, 0.3)])
+    res = identify(pixels[None], r)
+    olivine = res.material_names.index("Olivine")
+    assert (res.group_class[0, 0] == olivine + 1).all() and (res.group_margin[0, 0] >= 0.03).all()
+    assert 0.03 < res.depth[olivine, 0, 0] < 0.055 < res.depth[olivine, 0, 1]
+    assert res.group_clear[0, 0].tolist() == [False, True]

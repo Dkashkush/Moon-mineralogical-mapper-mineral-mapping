@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .envi import write_envi
-from .identify import CLEAR_MARGIN, IdentificationResult
+from .identify import IdentificationResult
 
 NODATA = -9999.0
 
@@ -58,8 +58,9 @@ def write_image_products(result: IdentificationResult, outdir: str | Path, prefi
                                   band_names=names, nodata=NODATA))
     group_bands, group_names = [], []
     for gi, g in enumerate(result.group_names):
-        group_bands += [result.group_class[gi].astype(np.float32), result.group_score[gi], result.group_margin[gi]]
-        group_names += [f"{g} class", f"{g} fit x depth", f"{g} margin"]
+        group_bands += [result.group_class[gi].astype(np.float32), result.group_score[gi], result.group_margin[gi],
+                        result.group_clear[gi].astype(np.float32)]
+        group_names += [f"{g} class", f"{g} fit x depth", f"{g} margin", f"{g} name is clear (1 = yes)"]
     written.append(write_envi(outdir / f"{prefix}_groups.img",
                               _clean(np.moveaxis(mask_invalid(np.stack(group_bands), valid), 0, -1)),
                               band_names=group_names, nodata=NODATA,
@@ -74,8 +75,9 @@ def write_image_products(result: IdentificationResult, outdir: str | Path, prefi
 def write_summary(result: IdentificationResult, path: str | Path, valid: np.ndarray | None = None) -> Path:
     """CSV with detections per material and their mean fit, depth and SNR.
 
-    ``percent_name_clear`` is the share of a mineral's pixels on the map whose margin is at least
-    :data:`CLEAR_MARGIN`; in the others the runner-up fits almost as well.
+    ``percent_name_clear`` is the share of a mineral's pixels on the map whose name is clear
+    (:attr:`IdentificationResult.group_clear`); in the others the runner-up fits almost as well, or
+    the band is so shallow that other orbits often do not confirm it.
     """
     path = Path(path)
     n_valid = int(valid.sum()) if valid is not None else int(np.prod(result.fit.shape[1:]))
@@ -88,7 +90,7 @@ def write_summary(result: IdentificationResult, path: str | Path, valid: np.ndar
             det = result.detected[i]
             won = result.group_class == i + 1
             wins = int(won.sum())
-            clear = f"{100.0 * (result.group_margin[won] >= CLEAR_MARGIN).mean():.1f}" if wins else ""
+            clear = f"{100.0 * result.group_clear[won].mean():.1f}" if wins else ""
             n = int(det.sum())
             w.writerow([
                 name, n, f"{100.0 * n / max(n_valid, 1):.3f}", wins, clear,
@@ -188,10 +190,11 @@ def write_map_products(result: IdentificationResult, lon: np.ndarray, lat: np.nd
     outdir.mkdir(parents=True, exist_ok=True)
     stacks = {
         "groups": (np.concatenate([result.group_class.astype(np.float32), result.group_score,
-                                   result.group_margin]),
+                                   result.group_margin, result.group_clear.astype(np.float32)]),
                    [f"{g} class" for g in result.group_names]
                    + [f"{g} fit x depth" for g in result.group_names]
-                   + [f"{g} margin" for g in result.group_names]),
+                   + [f"{g} margin" for g in result.group_names]
+                   + [f"{g} name is clear (1 = yes)" for g in result.group_names]),
         "fit_depth": (result.fit_depth, result.material_names),
         "sigma": (np.where(np.isfinite(result.sigma), result.sigma, np.nan), result.material_names),
     }

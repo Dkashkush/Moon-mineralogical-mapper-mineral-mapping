@@ -280,7 +280,8 @@ def validate_site(folder: str | Path, scene_id: str, library: str | Path | Spect
                                   untested=resolved.skipped),
         "plain_vs_mountains": terrain,
         "false_alarm_rate": false_alarm_rate(extras["cube"], resolved, good),
-        "rules": {m.name: {"min_depth": m.min_depth, "min_fit": m.min_fit} for m in resolved.expert.materials},
+        "rules": {m.name: {"min_depth": m.min_depth, "min_fit": m.min_fit, "clear_depth": m.clear_depth}
+                  for m in resolved.expert.materials},
         "threshold_sweep": {m.name: threshold_sweep(result, m.name, m.min_depth)
                             for i, m in enumerate(resolved.expert.materials) if resolved.references_for(i)},
         "not_mapped": resolved.skipped,
@@ -311,8 +312,11 @@ def _validation_markdown(report: dict, site) -> str:
         lines += ["", "NOT TESTED: the library has no usable reference for that mineral, so the map "
                       "could not have shown it."]
     if near["percent_clear"] is not None:
-        lines += ["", f"The mineral name is clear in {near['percent_clear']:.0f} % of the pixels that have one "
-                      f"(margin at least {CLEAR_MARGIN}). In the others the runner-up fits almost as well."]
+        deep = [f"{m} {100 * r['clear_depth']:g} %" for m, r in report["rules"].items() if r["clear_depth"]]
+        lines += ["", f"The mineral name is clear in {near['percent_clear']:.0f} % of the pixels that have one: the "
+                      f"margin over the runner-up is at least {CLEAR_MARGIN}"
+                      + (f", and the band is deep enough ({', '.join(deep)})" if deep else "")
+                      + ". Treat the others as candidates."]
     if site.min_pixels is not None:
         lines += ["", f"The exposures here are small, so {site.min_pixels} pixels are enough for \"present\"."]
     if site.source:

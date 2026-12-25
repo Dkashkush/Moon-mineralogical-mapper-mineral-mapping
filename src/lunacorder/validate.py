@@ -17,7 +17,7 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 from .continuum import upper_hull
-from .identify import CLEAR_MARGIN, IdentificationResult, ResolvedExpert, identify
+from .identify import IdentificationResult, ResolvedExpert, identify
 from .sites import PYROXENES, Site
 
 MOON_RADIUS_KM = 1737.4
@@ -117,8 +117,7 @@ def site_summary(result: IdentificationResult, lon: np.ndarray, lat: np.ndarray,
     that were not mapped at all, e.g. because the library has no usable reference: their
     "absence" proves nothing, so their check has ``pass = None``.
 
-    ``percent_clear`` is the share of the named pixels whose margin is at least
-    :data:`lunacorder.identify.CLEAR_MARGIN` (None if no pixel is named).
+    ``percent_clear`` is the share of the named pixels whose name is clear (None if no pixel is named).
     """
     radius_km = site.radius_km if radius_km is None else radius_km
     near = distance_km(lat, lon, site.lat, site.lon) <= radius_km
@@ -153,7 +152,7 @@ def site_summary(result: IdentificationResult, lon: np.ndarray, lat: np.ndarray,
     for m in site.expect_absent:
         add(m, "absent", found.get(m, 0.0), found.get(m, 0.0) < max_absent, [m])
     named = (result.group_class > 0) & near
-    clear = 100.0 * float((result.group_margin[named] >= CLEAR_MARGIN).mean()) if named.any() else None
+    clear = 100.0 * float(result.group_clear[named].mean()) if named.any() else None
     return {"site": site.name, "radius_km": radius_km, "pixels": n, "percent_detected": found,
             "percent_clear": clear, "checks": checks}
 
