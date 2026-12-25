@@ -186,13 +186,20 @@ def run_ensemble(cube: np.ndarray, wavelengths: np.ndarray, good: np.ndarray, li
 
 
 def write_crosscheck(result: IdentificationResult, ens: EnsembleResult, path: str | Path) -> Path:
-    """Per material: pixels found by each method and how often they agree with feature fitting."""
+    """Per material: pixels found by each method and how often they agree with feature fitting.
+
+    Low agreement says nothing against a detection. Where a mineral is certain, SAM+SID names it in
+    10-42 % of the pixels, and LSMA and CEM in next to none (docs/VALIDATION.md). What carries some
+    weight is SAM+SID naming the mineral much more often inside the mapped area than outside it.
+    """
     path = Path(path)
     winner = result.group_class[0]
+    mapped = np.isfinite(result.sigma).any(axis=0)
     with path.open("w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["material", "feature_fit_pixels", "samsid_pixels", "lsma_dominant_pixels", "cem_pixels",
-                    "samsid_agree_%", "lsma_agree_%", "cem_agree_%", "all_three_agree_%", "status"])
+                    "samsid_agree_%", "samsid_elsewhere_%", "lsma_agree_%", "cem_agree_%", "all_three_agree_%",
+                    "status"])
         for i, name in enumerate(result.material_names):
             ff = winner == i + 1
             n = int(ff.sum())
@@ -204,10 +211,10 @@ def write_crosscheck(result: IdentificationResult, ens: EnsembleResult, path: st
                 return 100.0 * (ff & mask).sum() / n if n else float("nan")
 
             full = pct(ens.consensus == 3)
-            best = max(pct(sam), pct(lsm), pct(cm)) if n else float("nan")
-            # Low agreement is common for weak (mature-soil) bands; it means "not independently
-            # confirmed", not "wrong". Check the spectra figure for those detections.
-            status = "" if not n else "CONFIRMED" if best >= 70 else "PARTLY" if best >= 50 else "UNCONFIRMED"
-            w.writerow([name, n, int(sam.sum()), int(lsm.sum()), int(cm.sum()),
-                        f"{pct(sam):.1f}", f"{pct(lsm):.1f}", f"{pct(cm):.1f}", f"{full:.1f}", status])
+            other = mapped & ~ff
+            elsewhere = 100.0 * float(sam[other].mean()) if other.any() else 0.0
+            agrees = n and pct(sam) >= max(5.0, 5.0 * elsewhere)
+            status = "" if not n else "SAM+SID agrees" if agrees else "no evidence either way"
+            w.writerow([name, n, int(sam.sum()), int(lsm.sum()), int(cm.sum()), f"{pct(sam):.1f}",
+                        f"{elsewhere:.1f}", f"{pct(lsm):.1f}", f"{pct(cm):.1f}", f"{full:.1f}", status])
     return path

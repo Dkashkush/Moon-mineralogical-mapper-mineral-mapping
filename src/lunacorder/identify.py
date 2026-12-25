@@ -38,7 +38,7 @@ from .expert import ExpertSystem, MaterialDef
 from .library import SpectralLibrary
 
 # A name is called clear from this margin up: a second orbit over the same ground then gave the
-# same pyroxene in 93-98 % of the cells, against 27-81 % below it (docs/VALIDATION.md).
+# same pyroxene in 93-98 % of the cells, against 27-83 % below it (docs/VALIDATION.md).
 CLEAR_MARGIN = 0.03
 
 # ---------------------------------------------------------------------------

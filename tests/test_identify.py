@@ -1,3 +1,4 @@
+import csv
 import json
 from pathlib import Path
 
@@ -124,6 +125,17 @@ def test_end_to_end_scene(tmp_path, library):
     samsid = extras["ensemble"].samsid_material
     assert (samsid[(truth == 0) & valid] == 0).mean() > 0.95
     assert (samsid[(truth == 2) & valid] == 2).mean() > 0.8  # enstatite -> Low-Ca pyroxene (index 1 + 1)
+
+    # The comparison file gives the rate inside and outside the mapped area, and never calls a detection "unconfirmed"
+    rows = {r["material"]: r for r in csv.DictReader((out / "m3g20090607t025544_v01_crosscheck.csv").open())}
+    lcp = rows["Low-Ca pyroxene"]
+    assert float(lcp["samsid_agree_%"]) > 80 and float(lcp["samsid_elsewhere_%"]) < 5
+    assert lcp["status"] == "SAM+SID agrees" and rows["Fe-bearing glass"]["status"] == ""
+    assert {r["status"] for r in rows.values()} <= {"", "SAM+SID agrees", "no evidence either way"}
+    # The groups file says for every pixel whether its name is clear
+    names = EnviImage.open(out / "m3g20090607t025544_v01_groups.img").band_names
+    assert names[3].endswith("name is clear (1 = yes)")
+    np.testing.assert_array_equal(groups[valid][:, 3], result.group_clear[0][valid])
 
 
 def test_reference_without_a_clear_band_is_not_used():
