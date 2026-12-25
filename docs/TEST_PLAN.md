@@ -136,3 +136,19 @@ The plagioclase separate of 60015 was dropped from the references at the same ti
 
 At Theophilus the third strip (31 July, 09:21) failed because its coordinates are wrong: matching its image with the other two
 puts it 37 km too far east. (This page first said "about 20 km", judged by eye.) The pass marks stay as they were.
+
+## Two more places for glass
+
+*Added on 25 December 2026, before either was mapped.*
+
+Sulpicius Gallus failed in the first of its two strips: no glass within 10 km. The point was badly chosen. It is the centre of the
+*crater* Sulpicius Gallus, whose bright walls and ejecta cover the deposit. **It still counts as a miss.** The other end of the
+same window, more than 20 km to the west, did show glass, so the test is repeated at two points taken from independent sources:
+
+| Place | Why glass is expected | Point | Strip |
+|---|---|---|---|
+| Southwest of Mare Humorum | Of the large deposits, "Mare Humorum and Aristarchus" have near-infrared telescope spectra that show "a significant Fe2+-bearing glass component" ([Workshop on Lunar Volcanic Glasses, 1990](https://ntrs.nasa.gov/citations/19900017121)) | centre of the Rimae Doppelmayer in the IAU gazetteer: −26.22, 315.42 | M3G20090112T165924 (warm) |
+| Sulpicius Gallus, the deposit | as before | centre of the Rimae Sulpicius Gallus in the IAU gazetteer: 20.94, 10.20 | M3G20090607T201038 (warm), 40 km north of the window already mapped |
+
+**Found** has the same meaning as before: glass named in at least 5 % of the pixels within 10 km. Rules and references stay as they are.
+Rima Bode and Taurus-Littrow are not used: the same report says that crystallised black beads dominate there, and those have no glass band.
