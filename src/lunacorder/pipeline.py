@@ -161,17 +161,18 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
         ens = run_ensemble(cube, wl, good, lib, resolved, result, ensemble_settings)
         products.write_ensemble_products(ens, outdir, prefix, valid)
         write_crosscheck(result, ens, outdir / f"{prefix}_crosscheck.csv")
+    colors = [m.color for m in expert.materials]
     lon = lat = None
     if scene.loc is not None:
         lon, lat = scene.read_lonlat(rows, cols)
         if map_project:
             try:
                 products.write_map_products(result, lon, lat, outdir, prefix, params, resolution_m,
-                                            consensus=None if ens is None else ens.consensus, valid=valid)
+                                            consensus=None if ens is None else ens.consensus, valid=valid,
+                                            colors=colors)
             except ImportError:
                 print("rasterio not installed: skipping GeoTIFF output")
     if figures:
-        colors = [m.color for m in expert.materials]
         products.plot_mineral_map(result, colors, outdir / f"{prefix}_mineral_map.png",
                                   background=params["R1580"], title=f"{scene_id} – {expert.name}")
         products.plot_detection_spectra(result, cube, wl, lib, resolved, outdir / f"{prefix}_spectra.png")
@@ -206,10 +207,10 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
         "detections": result.counts(),
         "runtime_s": round(time.time() - t0, 1),
     }
-    (outdir / f"{prefix}_run.json").write_text(json.dumps(meta, indent=2))
+    (outdir / f"{prefix}_run.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     from .methods_text import methods_paragraph
 
-    (outdir / f"{prefix}_methods.md").write_text(methods_paragraph(meta, expert, lib))
+    (outdir / f"{prefix}_methods.md").write_text(methods_paragraph(meta, expert, lib), encoding="utf-8")
     print(f"Done in {meta['runtime_s']} s. Products in {outdir}")
     return result, {"cube": cube, "valid": valid, "lon": lon, "lat": lat, "params": params,
                     "resolved": resolved, "library": lib, "ensemble": ens, "ground_truth_correction": state,
@@ -281,16 +282,17 @@ def validate_site(folder: str | Path, scene_id: str, library: str | Path | Spect
                                   untested=resolved.skipped),
         "plain_vs_mountains": terrain,
         "false_alarm_rate": false_alarm_rate(extras["cube"], resolved, good),
-        "rules": {m.name: {"min_depth": m.min_depth, "min_fit": m.min_fit, "clear_depth": m.clear_depth}
+        "rules": {m.name: {"min_depth": m.min_depth, "min_fit": m.min_fit, "clear_depth": m.clear_depth,
+                           "clear_max_reflectance": m.clear_max_reflectance}
                   for m in resolved.expert.materials},
         "threshold_sweep": {m.name: threshold_sweep(result, m.name, m.min_depth)
                             for i, m in enumerate(resolved.expert.materials) if resolved.references_for(i)},
         "not_mapped": resolved.skipped,
         "sample_notes": target.notes,
     }
-    (outdir / f"{scene_id}_{site}_validation.json").write_text(json.dumps(report, indent=2))
-    (outdir / f"{scene_id}_{site}_validation.md").write_text(_validation_markdown(report, target))
-    print((outdir / f"{scene_id}_{site}_validation.md").read_text())
+    (outdir / f"{scene_id}_{site}_validation.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    (outdir / f"{scene_id}_{site}_validation.md").write_text(_validation_markdown(report, target), encoding="utf-8")
+    print((outdir / f"{scene_id}_{site}_validation.md").read_text(encoding="utf-8"))
     return report
 
 
@@ -316,9 +318,12 @@ def _validation_markdown(report: dict, site) -> str:
                       "could not have shown it."]
     if near["percent_clear"] is not None:
         deep = [f"{m} {100 * r['clear_depth']:g} %" for m, r in report["rules"].items() if r["clear_depth"]]
+        dark = [f"{m} {r['clear_max_reflectance']:g}" for m, r in report["rules"].items()
+                if r["clear_max_reflectance"] is not None]
         lines += ["", f"The mineral name is clear in {near['percent_clear']:.0f} % of the pixels that have one: the "
                       f"margin over the runner-up is at least {CLEAR_MARGIN}"
-                      + (f", and the band is deep enough ({', '.join(deep)})" if deep else "")
+                      + (f", the band is deep enough ({', '.join(deep)})" if deep else "")
+                      + (f", and the ground is dark enough (reflectance at 1.58 µm: {', '.join(dark)})" if dark else "")
                       + ". Treat the others as candidates."]
     if site.min_pixels is not None:
         lines += ["", f"The exposures here are small, so {site.min_pixels} pixels are enough for \"present\"."]

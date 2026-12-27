@@ -36,7 +36,7 @@ def parse_header(path: str | os.PathLike) -> dict:
     such as ``wavelength`` and ``fwhm`` are returned as numpy arrays; other
     brace values are returned as lists of strings.
     """
-    text = Path(path).read_text(errors="replace")
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
     header: dict = {}
     # key = value, where value is either {...} (possibly multi-line) or the rest of the line
     pattern = re.compile(r"^\s*([^=\n]+?)\s*=\s*(\{.*?\}|[^\n]*)", re.MULTILINE | re.DOTALL)
@@ -227,7 +227,7 @@ def write_envi(path: str | os.PathLike, data: np.ndarray, band_names=None,
         lines.append("wavelength = {" + ", ".join(f"{w:.3f}" for w in wavelengths) + "}")
     for key, value in (extra or {}).items():
         lines.append(f"{key} = {value}")
-    path.with_suffix(".hdr").write_text("\n".join(lines) + "\n")
+    path.with_suffix(".hdr").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return path
 
 
@@ -246,10 +246,10 @@ def write_subset(image: EnviImage, out_image: str | os.PathLike, rows: slice, co
         block = mm[rows, cols, :]
         n_lines, n_samples = block.shape[0], block.shape[1]
     np.ascontiguousarray(block).tofile(out_image)
-    text = find_header(image.path).read_text(errors="replace") if image.path.exists() else ""
+    text = find_header(image.path).read_text(encoding="utf-8", errors="replace") if image.path.exists() else ""
     text = re.sub(r"(?im)^(\s*lines\s*=\s*)\d+", rf"\g<1>{n_lines}", text)
     text = re.sub(r"(?im)^(\s*samples\s*=\s*)\d+", rf"\g<1>{n_samples}", text)
     text = re.sub(r"(?im)^(\s*header offset\s*=\s*)\d+", r"\g<1>0", text)
     header = out_image.with_suffix(".hdr")
-    header.write_text(text)
+    header.write_text(text, encoding="utf-8")
     return header

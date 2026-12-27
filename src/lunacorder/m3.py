@@ -297,9 +297,9 @@ def join_parts(parts: list[str | os.PathLike], outdir: str | os.PathLike, scene_
         total = sum(im.lines for im in images)
         from .envi import find_header
 
-        text = find_header(first.path).read_text(errors="replace")
+        text = find_header(first.path).read_text(encoding="utf-8", errors="replace")
         text = re.sub(r"(?im)^(\s*lines\s*=\s*)\d+", rf"\g<1>{total}", text)
-        out_img.with_suffix(".hdr").write_text(text)
+        out_img.with_suffix(".hdr").write_text(text, encoding="utf-8")
     return outdir
 
 

@@ -76,18 +76,18 @@ def test_relab_names_from_xml(tmp_path):
     folder = tmp_path / "cartorder"
     folder.mkdir()
     rows = "\n".join(f"{w} 0.2 0.001" for w in range(400, 2600, 10))
-    (folder / "c1lr01.tab").write_text("220\n" + rows + "\n")
+    (folder / "c1lr01.tab").write_text("220\n" + rows + "\n", encoding="utf-8")
     (folder / "c1lr01.xml").write_text(
         '<Product xmlns:r="urn:relab"><r:Specimen><r:specimen_name>Orange glass 74220</r:specimen_name>'
-        "</r:Specimen><title>RELAB spectrum</title></Product>")
-    (folder / "c1lr02.tab").write_text("220\n" + rows + "\n")  # no label
+        "</r:Specimen><title>RELAB spectrum</title></Product>", encoding="utf-8")
+    (folder / "c1lr02.tab").write_text("220\n" + rows + "\n", encoding="utf-8")  # no label
     names = sorted(s.name for s in read_relab_folder(folder))
     assert names == ["Orange glass 74220 [c1lr01]", "c1lr02"]
 
 
 def test_mineral_list_patterns(tmp_path):
     p = tmp_path / "moon_minerals.txt"
-    p.write_text("Olivine GDS70  # forsterite\n\nAugite\n")
+    p.write_text("Olivine GDS70  # forsterite\n\nAugite\n", encoding="utf-8")
     pats = read_mineral_list(p)
     import re
 
@@ -143,6 +143,6 @@ def test_relab_name_from_real_pds4_label(tmp_path):
     label = Path(__file__).parent / "data" / "relab" / "c1ag52.xml"
     shutil.copy(label, tmp_path / "c1ag52.xml")
     rows = "\n".join(f"{w} 0.2 0.001" for w in range(320, 2605, 5))
-    (tmp_path / "c1ag52.tab").write_text("457\n" + rows + "\n")
+    (tmp_path / "c1ag52.tab").write_text("457\n" + rows + "\n", encoding="utf-8")
     (spectrum,) = read_relab_folder(tmp_path)
     assert spectrum.name == "Agglutinate- 130103 Floor [c1ag52]"

@@ -16,6 +16,8 @@ from .envi import write_envi
 from .identify import IdentificationResult
 
 NODATA = -9999.0
+NOT_CLEAR = 100  # in the coloured mineral map, added to a mineral's number where its name is not clear
+NOT_MAPPED = 255  # no-data value of the coloured mineral map
 
 # Moon 2015 (IAU) geographic CRS: sphere of radius 1737.4 km
 MOON_GEOGCS_WKT = (
@@ -82,7 +84,7 @@ def write_summary(result: IdentificationResult, path: str | Path, valid: np.ndar
     path = Path(path)
     n_valid = int(valid.sum()) if valid is not None else int(np.prod(result.fit.shape[1:]))
     snr = result.snr()
-    with path.open("w", newline="") as fh:
+    with path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["material", "pixels_detected", "percent_of_valid", "pixels_as_group_winner",
                     "percent_name_clear", "mean_fit", "mean_depth", "median_snr"])
@@ -181,11 +183,62 @@ def write_geotiff(path: str | Path, grid: np.ndarray, transform: tuple, band_nam
     return path
 
 
+def write_mineral_map(path: str | Path, classes: np.ndarray, clear: np.ndarray, transform: tuple,
+                      names: list[str], colors: list[str]) -> list[Path]:
+    """One coloured band of mineral names for GIS, from gridded classes and clear marks.
+
+    Values: 0 = nothing detected, i = mineral i, 100 + i = mineral i but its name is not clear (a paler
+    colour), 255 = not mapped. The colours are in the GeoTIFF; the names are in a style file with the same
+    name, which QGIS loads by itself.
+    """
+    from xml.sax.saxutils import quoteattr
+
+    import rasterio
+    from rasterio.crs import CRS
+    from rasterio.transform import Affine
+
+    values = np.where(classes > 0, classes + np.where(clear > 0, 0, NOT_CLEAR), 0)
+    values = np.where(classes == NODATA, NOT_MAPPED, values).astype(np.uint8)
+    rgb = [tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) for c in colors]
+    legend = [(0, "Nothing detected", (224, 224, 224))]
+    legend += [(i, name, c) for i, (name, c) in enumerate(zip(names, rgb), start=1)]
+    legend += [(i + NOT_CLEAR, f"{name}, not clear", tuple(round(0.45 * v + 0.55 * 255) for v in c))
+               for i, (name, c) in enumerate(zip(names, rgb), start=1)]
+
+    path = Path(path)
+    a, b, c, d, e, f = transform
+    with rasterio.open(path, "w", driver="GTiff", height=values.shape[0], width=values.shape[1], count=1,
+                       dtype="uint8", crs=CRS.from_wkt(MOON_GEOGCS_WKT), transform=Affine(b, c, a, e, f, d),
+                       nodata=NOT_MAPPED, compress="deflate") as dst:
+        dst.write(values, 1)
+        dst.write_colormap(1, {value: (*c, 255) for value, _, c in legend})
+        dst.set_band_description(1, "mineral")
+    entries = "\n".join(
+        f'        <paletteEntry value="{value}" label={quoteattr(label)} color="#{c[0]:02x}{c[1]:02x}{c[2]:02x}" '
+        f'alpha="{255 if value else 90}"/>' for value, label, c in legend)
+    style = path.with_suffix(".qml")
+    style.write_text(f"""<!DOCTYPE qgis PUBLIC 'http://mrcc.com/qgis.dtd' 'SYSTEM'>
+<qgis version="3.34">
+  <pipe>
+    <rasterrenderer type="paletted" band="1" opacity="1" alphaBand="-1">
+      <colorPalette>
+{entries}
+      </colorPalette>
+    </rasterrenderer>
+  </pipe>
+</qgis>
+""", encoding="utf-8")
+    return [path, style]
+
+
 def write_map_products(result: IdentificationResult, lon: np.ndarray, lat: np.ndarray,
                        outdir: str | Path, prefix: str, params: dict[str, np.ndarray] | None = None,
                        resolution_m: float | None = None, consensus: np.ndarray | None = None,
-                       valid: np.ndarray | None = None) -> list[Path]:
-    """Map-project the key products to GeoTIFF (masked pixels become NODATA)."""
+                       valid: np.ndarray | None = None, colors: list[str] | None = None) -> list[Path]:
+    """Map-project the key products to GeoTIFF (masked pixels become NODATA).
+
+    With ``colors`` (one per material), also :func:`write_mineral_map` for every group.
+    """
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     stacks = {
@@ -207,6 +260,12 @@ def write_map_products(result: IdentificationResult, lon: np.ndarray, lat: np.nd
         grid, transform, *_ = grid_to_equirectangular(lon, lat, mask_invalid(stack, valid), resolution_m)
         grid[~np.isfinite(grid)] = NODATA
         written.append(write_geotiff(outdir / f"{prefix}_{kind}_map.tif", grid, transform, names))
+        if kind == "groups" and colors:
+            n = len(result.group_names)
+            for gi, g in enumerate(result.group_names):
+                name = f"{prefix}_minerals_map.tif" if n == 1 else f"{prefix}_{g}_minerals_map.tif"
+                written += write_mineral_map(outdir / name, grid[gi], grid[3 * n + gi], transform,
+                                             result.material_names, colors)
     return written
 
 

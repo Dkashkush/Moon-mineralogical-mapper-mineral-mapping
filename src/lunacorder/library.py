@@ -128,7 +128,7 @@ class SpectralLibrary:
         ]
         if self.fwhm is not None:
             header.append("fwhm = {" + ", ".join(f"{w:.3f}" for w in self.fwhm) + "}")
-        path.with_suffix(".hdr").write_text("\n".join(header) + "\n")
+        path.with_suffix(".hdr").write_text("\n".join(header) + "\n", encoding="utf-8")
         return path
 
 
@@ -248,7 +248,7 @@ def _extract_if_zip(path: Path, workdir: Path | None = None) -> Path:
 
 def _read_number_column(path: Path, skip: int = 1) -> np.ndarray:
     values = []
-    for line in path.read_text(errors="replace").splitlines()[skip:]:
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[skip:]:
         parts = line.split()
         if not parts:
             continue
@@ -319,7 +319,7 @@ def read_relab_tab(path: str | os.PathLike) -> Spectrum:
     """Read one RELAB ``.tab`` file (count line, then wavelength-nm / reflectance rows)."""
     path = Path(path)
     wl, refl = [], []
-    for line in path.read_text(errors="replace").splitlines()[1:]:
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines()[1:]:
         parts = line.replace(",", " ").split()
         if len(parts) < 2:
             continue
@@ -404,7 +404,7 @@ def read_mineral_list(path: str | os.PathLike) -> list[str]:
     "Olivine_GDS70.a_Fo89_165u_BECKb_AREF".
     """
     patterns = []
-    for line in Path(path).read_text(errors="replace").splitlines():
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.split("#", 1)[0].strip()
         if line:
             patterns.append(r"[\s_]+".join(re.escape(w) for w in line.split()))
@@ -415,7 +415,7 @@ def read_two_column(path: str | os.PathLike, name: str | None = None, source: st
     """Read any whitespace/comma separated (wavelength, reflectance) text file."""
     path = Path(path)
     data = []
-    for line in path.read_text(errors="replace").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         parts = line.replace(",", " ").split()
         if len(parts) < 2:
             continue

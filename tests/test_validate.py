@@ -227,17 +227,17 @@ def test_validate_site_end_to_end(tmp_path, monkeypatch):
     assert (tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation_map.png").stat().st_size > 10_000
     assert all(c["pass"] for c in report["near_site"]["checks"])
     assert max(report["false_alarm_rate"].values()) < 0.02
-    text = (tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.md").read_text()
+    text = (tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.md").read_text(encoding="utf-8")
     assert "ground-truth correction: warm-detector factors" in text
-    assert "> Positions may be off by 1-4 km" in text  # a June 2009 scene
+    assert "> Positions may be off by 1-6 km" in text  # a June 2009 scene
     assert len(re.findall(r"\*\*\d+\.\d\*\*", text)) == len(report["threshold_sweep"])  # each rule in use is bold
     assert "| High-Ca pyroxene | present |" in text and "| Fe-bearing glass | not mapped |" in text
-    json.loads((tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.json").read_text())
+    json.loads((tmp_path / "out" / "m3g20090607t025544_v01_synthetic_validation.json").read_text(encoding="utf-8"))
     # a place known from a paper names its source, and a mineral that is not found fails
     with pytest.warns(UserWarning):
         report = validate_site(tmp_path / "M3", "m3g20090607t025544_v01", lib, "paper", tmp_path / "out",
                                half_lines=8, ensemble=False, figures=False)
-    text = (tmp_path / "out" / "m3g20090607t025544_v01_paper_validation.md").read_text()
+    text = (tmp_path / "out" / "m3g20090607t025544_v01_paper_validation.md").read_text(encoding="utf-8")
     assert "## Against published detections" in text and "Source: Someone et al. (2020)." in text
     assert "9 pixels are enough" in text and [c["pass"] for c in report["near_site"]["checks"]] == [False]
     assert "| Olivine | present | 0 pixels (0.00 %) | FAIL |" in text

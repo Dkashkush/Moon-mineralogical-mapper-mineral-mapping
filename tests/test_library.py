@@ -52,7 +52,7 @@ def test_bundled_spectra_are_identified_as_their_own_mineral(bundled, resolved):
 def test_scene_library_adds_the_lunar_references_once(tmp_path):
     write_scene(tmp_path, rows=4, cols=3)
     header, own = next(tmp_path.glob("*_rfl.hdr")), tmp_path / "mine.txt"
-    own.write_text("\n".join(f"{w:.1f} {0.2 + 1e-5 * w:.4f}" for w in np.linspace(400, 2600, 300)))
+    own.write_text("\n".join(f"{w:.1f} {0.2 + 1e-5 * w:.4f}" for w in np.linspace(400, 2600, 300)), encoding="utf-8")
     names = build_scene_library(header, tmp_path / "a.npz", extra=[own]).names
     assert names[0] == "mine" and len(names) == 41 and sum(n.startswith("Mg-spinel") for n in names) == 8
     assert build_scene_library(header, tmp_path / "b.npz", extra=[own], lunar_references=False).names == ["mine"]

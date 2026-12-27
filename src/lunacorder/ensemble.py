@@ -195,7 +195,7 @@ def write_crosscheck(result: IdentificationResult, ens: EnsembleResult, path: st
     path = Path(path)
     winner = result.group_class[0]
     mapped = np.isfinite(result.sigma).any(axis=0)
-    with path.open("w", newline="") as fh:
+    with path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["material", "feature_fit_pixels", "samsid_pixels", "lsma_dominant_pixels", "cem_pixels",
                     "samsid_agree_%", "samsid_elsewhere_%", "lsma_agree_%", "cem_agree_%", "all_three_agree_%",

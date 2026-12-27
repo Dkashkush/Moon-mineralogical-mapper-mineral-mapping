@@ -202,5 +202,9 @@ materials:
     # glassy Aristarchus Plateau it trails high-Ca pyroxene by less than 0.04 in 92-94 % of the pixels,
     # on the pyroxene ground of Apollo 11, 12, 14 and 17 in none.
     wins_within: 0.04
+    # Olivine and pyroxene together look like glass, for example on fresh crater walls. Those are bright,
+    # and volcanic glass lies in dark deposits: 99 % of the glass pixels at Aristarchus, Humorum and
+    # Sulpicius Gallus are below 0.12, the median on crater walls and peaks is 0.12 to 0.23.
+    clear_max_reflectance: 0.13
     notes: >-
       The package brings orange glass 74220 and 74002 and green glass 15401.

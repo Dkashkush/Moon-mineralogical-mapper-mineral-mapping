@@ -272,7 +272,9 @@ class IdentificationResult:
     group_class: np.ndarray  # (G, rows, cols) material with the highest fit, index + 1; 0 = nothing detected
     group_score: np.ndarray  # (G, rows, cols) fit x depth of that material
     group_margin: np.ndarray  # (G, rows, cols) (best fit - runner-up's fit) / best fit
-    group_clear: np.ndarray  # (G, rows, cols) margin >= CLEAR_MARGIN and band as deep as the mineral's clear_depth
+    # (G, rows, cols) margin >= CLEAR_MARGIN, band as deep as the mineral's clear_depth, ground no
+    # brighter than its clear_max_reflectance
+    group_clear: np.ndarray
     reference_names: list[str] = field(default_factory=list)
     # (M, rows, cols) whether the best reference meets every rule except the fit and depth limits
     other_rules_met: np.ndarray | None = None
@@ -379,6 +381,9 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
     g_margin = np.zeros((len(groups), n_pix), np.float32)
     g_clear = np.zeros((len(groups), n_pix), bool)
     clear_depth = np.array([m.clear_depth for m in expert.materials], np.float32)
+    brightest = np.array([np.inf if m.clear_max_reflectance is None else m.clear_max_reflectance
+                          for m in expert.materials])
+    reflectance = flat[:, int(np.argmin(np.abs(wl - 1580.0)))]
     for gi, g in enumerate(groups):
         members = expert.materials_in(g)
         if not members:
@@ -402,7 +407,9 @@ def identify(cube: np.ndarray, resolved: ResolvedExpert, chunk_pixels: int = 100
         with np.errstate(invalid="ignore", divide="ignore"):
             g_margin[gi] = np.where(named, (own - np.maximum(second, rival)) / own_fit, 0.0)
         deep = np.take_along_axis(depth, winner[None], axis=0)[0] >= clear_depth[winner]
-        g_clear[gi] = named & deep & (g_margin[gi] >= CLEAR_MARGIN)
+        with np.errstate(invalid="ignore"):
+            dark = reflectance <= brightest[winner]
+        g_clear[gi] = named & deep & dark & (g_margin[gi] >= CLEAR_MARGIN)
 
     def img(a):
         return a.reshape(a.shape[:-1] + shape2d)

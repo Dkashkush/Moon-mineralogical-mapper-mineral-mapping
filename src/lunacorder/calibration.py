@@ -60,14 +60,14 @@ def scene_notes(scene_id: str) -> list[str]:
                      "low-Ca/high-Ca label is unreliable. Prefer a warm strip (before 19 Jan 2009, or "
                      "13 May - 9 Jul 2009) if one covers the area.")
     if (_day(scene_id) or "") >= NO_STAR_TRACKERS_FROM:
-        notes.append("Positions may be off by 1-4 km: the spacecraft had no working star tracker from mid-May "
+        notes.append("Positions may be off by 1-6 km: the spacecraft had no working star tracker from mid-May "
                      "2009. Compare the map with an LROC image before quoting coordinates.")
     return notes
 
 
 def ground_truth_table() -> dict[str, np.ndarray]:
     """The M3 team's global-mode factors: ``wavelength_nm``, ``cold`` and ``warm`` (85 values each)."""
-    text = resources.files("lunacorder.data").joinpath("m3g_ground_truth.csv").read_text()
+    text = resources.files("lunacorder.data").joinpath("m3g_ground_truth.csv").read_text(encoding="utf-8")
     rows = list(csv.DictReader(line for line in text.splitlines() if not line.startswith("#")))
     return {key: np.array([float(r[key]) for r in rows]) for key in ("wavelength_nm", "cold", "warm")}
 

@@ -41,6 +41,7 @@ YAML layout::
         min_snr: 3
         wins_within: 0.04                  # optional: wins if its fit is at most 0.04 below the best
         clear_depth: 0.055                 # optional: shallower detections stay, but are marked unclear
+        clear_max_reflectance: 0.13        # optional: so are detections on ground brighter than this at 1.58 um
 """
 
 from __future__ import annotations
@@ -99,6 +100,7 @@ class MaterialDef:
     # Named if it passes its rules and its fit is at most this much below the best (Tetracorder's class tolerance)
     wins_within: float = 0.0
     clear_depth: float = 0.0  # its name counts as clear only where the band is at least this deep
+    clear_max_reflectance: float | None = None  # ... and the ground at most this bright at 1.58 um
     color: str = "#888888"
     notes: str = ""
 
@@ -119,11 +121,11 @@ class ExpertSystem:
 
     @classmethod
     def from_yaml(cls, path: str | Path) -> "ExpertSystem":
-        return cls.from_dict(yaml.safe_load(Path(path).read_text()))
+        return cls.from_dict(yaml.safe_load(Path(path).read_text(encoding="utf-8")))
 
     @classmethod
     def builtin(cls, name: str = "lunar_m3") -> "ExpertSystem":
-        text = resources.files("lunacorder.data").joinpath(f"{name}.yaml").read_text()
+        text = resources.files("lunacorder.data").joinpath(f"{name}.yaml").read_text(encoding="utf-8")
         return cls.from_dict(yaml.safe_load(text))
 
     @classmethod
@@ -158,6 +160,8 @@ class ExpertSystem:
                 min_snr=float(m.get("min_snr", 0.0)),
                 wins_within=float(m.get("wins_within", 0.0)),
                 clear_depth=float(m.get("clear_depth", 0.0)),
+                clear_max_reflectance=(float(m["clear_max_reflectance"]) if "clear_max_reflectance" in m
+                                       else None),
                 color=str(m.get("color", "#888888")),
                 notes=str(m.get("notes", "")),
             ))

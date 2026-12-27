@@ -13,8 +13,10 @@ of the LM, which is how the tool's thresholds are validated (see ``validate.py``
 Independence: the M3 ground-truth correction is tied to Apollo 16 soil 62231, and three low-Ca
 pyroxene references are rocks and soil from Apollo 16 (60019, 67701) and an Apollo 17 massif
 (76015), so those two sites are not fully independent tests. Apollo 17 was also used to choose
-the v0.3 rules. Apollo 11, 12, 14 and 15 are independent of all of this. Results at all six
-sites are in docs/VALIDATION.md.
+the pyroxene rules. Apollo 11, 12, 14 and 15 are independent of all of this. Of the published
+places, Theophilus, the Aristarchus Plateau and the Inner Rook were used to adjust the rules for
+Mg-spinel, glass and plagioclase; Moscoviense, Copernicus, the rim of Aristarchus and Bullialdus
+were not. Results at all of them are in docs/VALIDATION.md.
 """
 
 from __future__ import annotations

@@ -79,9 +79,9 @@ def test_map_scene_applies_and_records_the_correction(tmp_path, scene, choice, s
     expected = ground_truth_table()[state] if state else np.ones(85)
     np.testing.assert_allclose(got["cube"][ok] / raw["cube"][ok], np.tile(expected, (ok.sum(), 1)), rtol=1e-6)
     assert got["ground_truth_correction"] == state
-    run = json.loads((tmp_path / "out" / f"{scene}_run.json").read_text())
+    run = json.loads((tmp_path / "out" / f"{scene}_run.json").read_text(encoding="utf-8"))
     assert run["ground_truth_correction"] == state and run["notes"] == scene_notes(scene)
-    methods = (tmp_path / "out" / f"{scene}_methods.md").read_text()
+    methods = (tmp_path / "out" / f"{scene}_methods.md").read_text(encoding="utf-8")
     assert (f"for {state}-detector periods" if state else "correction was not applied") in methods
 
 

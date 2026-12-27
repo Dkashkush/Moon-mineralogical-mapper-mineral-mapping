@@ -44,19 +44,19 @@ def write_splib_like(root: Path) -> Path:
     root.mkdir(parents=True, exist_ok=True)
     wl_um = LAB_WL / 1000.0
     (root / "splib07a_Wavelengths_BECK_Beckman_0.2-3.0_microns.txt").write_text(
-        "splib07a Wavelengths BECK\n" + "\n".join(f"{w:.6f}" for w in wl_um) + "\n")
+        "splib07a Wavelengths BECK\n" + "\n".join(f"{w:.6f}" for w in wl_um) + "\n", encoding="utf-8")
     chap = root / "ChapterM_Minerals"
     chap.mkdir(exist_ok=True)
     for name, bands in BANDS.items():
         refl = absorbed(LAB_WL, bands)
         refl[:5] = -1.23e34  # deleted channels
         (chap / f"splib07a_{name}_BECKb_AREF.txt").write_text(
-            f"splib07a Record=1: {name}\n" + "\n".join(f"{r:.7e}" for r in refl) + "\n")
+            f"splib07a Record=1: {name}\n" + "\n".join(f"{r:.7e}" for r in refl) + "\n", encoding="utf-8")
         # splib07a also ships an uncertainty file per spectrum; it must not be read as a spectrum
         errs = root / "errorbars"
         errs.mkdir(exist_ok=True)
         (errs / f"errorbars_for_splib07a_{name}_BECKb_AREF.txt").write_text(
-            f"errorbars for {name}\n" + "\n".join("1.0e-03" for _ in refl) + "\n")
+            f"errorbars for {name}\n" + "\n".join("1.0e-03" for _ in refl) + "\n", encoding="utf-8")
     return root
 
 
@@ -97,14 +97,14 @@ def write_scene(folder: Path, scene_id="m3g20090607t025544_v01", rows=60, cols=4
         "wavelength = {" + ",\n ".join(f"{w:.2f}" for w in wl) + "}",
         "bbl = {" + ", ".join("0" if i < 2 else "1" for i in range(len(wl))) + "}",
     ])
-    (folder / f"{scene_id}_rfl.hdr").write_text("\n".join(rfl_hdr) + "\n")
+    (folder / f"{scene_id}_rfl.hdr").write_text("\n".join(rfl_hdr) + "\n", encoding="utf-8")
 
     lat = np.linspace(20.0, 18.0, rows)[:, None] * np.ones((1, cols))
     lon = np.linspace(-20.0, -19.2, cols)[None, :] * np.ones((rows, 1)) + 360.0
     loc = np.dstack([lon, lat, np.full((rows, cols), 1737.4)])
     loc_hdr = bil(folder / f"{scene_id}_loc.img", loc, ["band names = {Longitude, Latitude, Radius}"])
     # PDS quirk: the LOC header is named *_loc_img.hdr
-    (folder / f"{scene_id}_loc_img.hdr").write_text("\n".join(loc_hdr) + "\n")
+    (folder / f"{scene_id}_loc_img.hdr").write_text("\n".join(loc_hdr) + "\n", encoding="utf-8")
 
     obs = np.zeros((rows, cols, 10), np.float32)
     obs[..., 1] = 40.0  # incidence
@@ -115,7 +115,7 @@ def write_scene(folder: Path, scene_id="m3g20090607t025544_v01", rows=60, cols=4
                  "To-Sun Path Length", "To-Inst Path Length", "Facet Slope", "Facet Aspect", "Facet Cos i"]
     up = scene_id.upper()
     obs_hdr = bil(folder / f"{up}_OBS.IMG", obs, ["band names = {" + ", ".join(obs_names) + "}"])
-    (folder / f"{up}_OBS.HDR").write_text("\n".join(obs_hdr) + "\n")
+    (folder / f"{up}_OBS.HDR").write_text("\n".join(obs_hdr) + "\n", encoding="utf-8")
     return wl, truth, names
 
 

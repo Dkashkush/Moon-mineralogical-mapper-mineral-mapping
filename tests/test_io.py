@@ -12,7 +12,7 @@ from synthetic import BANDS, lab_spectra, write_scene, write_splib_like
 def test_parse_multiline_header(tmp_path):
     hdr = tmp_path / "x.hdr"
     hdr.write_text("ENVI\nsamples = 3\nlines = 2\nbands = 4\ndata type = 4\ninterleave = bil\n"
-                   "wavelength = {500.0, 600.0,\n 700.0, 800.0}\nband names = {A, B C, D, E}\n")
+                   "wavelength = {500.0, 600.0,\n 700.0, 800.0}\nband names = {A, B C, D, E}\n", encoding="utf-8")
     h = parse_header(hdr)
     assert h["samples"] == "3"
     np.testing.assert_allclose(h["wavelength"], [500, 600, 700, 800])
@@ -69,13 +69,14 @@ def test_obs_geometry_by_band_name(tmp_path):
 
 def test_find_header_variants(tmp_path):
     (tmp_path / "a_loc.img").write_bytes(b"")
-    (tmp_path / "a_loc_img.hdr").write_text("ENVI\n")
+    (tmp_path / "a_loc_img.hdr").write_text("ENVI\n", encoding="utf-8")
     assert find_header(tmp_path / "a_loc.img").name == "a_loc_img.hdr"
 
 
 def test_envi_size_mismatch_is_reported(tmp_path):
     (tmp_path / "bad.img").write_bytes(b"\x00" * 10)
-    (tmp_path / "bad.hdr").write_text("ENVI\nsamples = 2\nlines = 2\nbands = 2\ndata type = 4\ninterleave = bsq\n")
+    header = "ENVI\nsamples = 2\nlines = 2\nbands = 2\ndata type = 4\ninterleave = bsq\n"
+    (tmp_path / "bad.hdr").write_text(header, encoding="utf-8")
     with pytest.raises(ValueError, match="bytes"):
         EnviImage.open(tmp_path / "bad.img").read()
 
@@ -123,7 +124,7 @@ def test_read_usgs_splib07_layout(tmp_path):
 def test_read_relab_tab_with_inconsistent_last_row(tmp_path):
     p = tmp_path / "c1lx01.tab"
     rows = "\n".join(f"{w} {0.2:.3f} 0.001" for w in range(400, 2600, 5))
-    p.write_text("441\n" + rows + "\n2600 --\n")
+    p.write_text("441\n" + rows + "\n2600 --\n", encoding="utf-8")
     s = read_relab_tab(p)
     assert len(s.wavelengths) == len(s.reflectance) == 440
 

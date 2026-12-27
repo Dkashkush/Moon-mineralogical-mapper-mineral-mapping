@@ -177,7 +177,9 @@ and any rival that shows the band, detected or not. A name is called **clear** f
 three landing sites where the map shows both pyroxenes, a second orbit then gave the same name in 93–98 % of the
 cells, against 27–83 % below 0.03. Olivine, plagioclase and Mg-spinel must also have a band of a certain depth to
 count as clear (`clear_depth`: 5.5, 4 and 4 %), because other orbits confirm weaker ones less often
-([VALIDATION.md](VALIDATION.md)). The groups file has a band for each: the margin, and whether the name is clear.
+([VALIDATION.md](VALIDATION.md)). Glass counts as clear only on dark ground (`clear_max_reflectance`: 0.13 at
+1.58 µm): olivine and pyroxene together look like glass, but lie on bright crater walls and peaks, while volcanic
+glass lies in dark deposits. The groups file has a band for each: the margin, and whether the name is clear.
 
 **Tolerance.** Glass is named if it passes its own rules and its fit is at most 0.04 below the best
 (`wins_within`). It is judged on two bands and pyroxene on one, so its fit is always a little lower. Without the

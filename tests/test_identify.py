@@ -1,13 +1,14 @@
 import csv
 import json
 from pathlib import Path
+from xml.etree import ElementTree
 
 import numpy as np
 import pytest
 
 from lunacorder.expert import ExpertSystem
 from lunacorder.identify import _Feature, fit_feature, identify, resolve, rival_materials
-from lunacorder.library import build_library
+from lunacorder.library import build_library, read_lunar_references
 from lunacorder.m3 import fwhm_from_spacing, m3_global_wavelengths
 from synthetic import BANDS, absorbed, lab_spectra, scene_truth, write_scene
 
@@ -106,7 +107,7 @@ def test_end_to_end_scene(tmp_path, library):
     for suffix in ["_fit_depth.img", "_groups.img", "_summary.csv", "_mineral_map.png",
                    "_spectra.png", "_groups_map.tif", "_run.json"]:
         assert (out / f"m3g20090607t025544_v01{suffix}").exists(), suffix
-    meta = json.loads((out / "m3g20090607t025544_v01_run.json").read_text())
+    meta = json.loads((out / "m3g20090607t025544_v01_run.json").read_text(encoding="utf-8"))
     assert meta["detections"]["Olivine"] > 0
 
     # Masked pixels are NODATA, not "analysed, nothing found" (class 0)
@@ -163,6 +164,24 @@ def test_geotiff_is_georeferenced(tmp_path, library):
         assert -20.1 < left < -19.9 and -19.3 < right < -19.1
         assert 17.9 < bottom < 18.1 and 19.9 < top < 20.1
         assert "1737400" in ds.crs.to_wkt()
+        classes, clear, nodata = ds.read(1), ds.read(4), ds.nodata
+
+    # The coloured map for GIS: names and colours in one band, paler and + 100 where the name is not clear
+    expert = ExpertSystem.builtin()
+    with rasterio.open(tmp_path / "out" / "m3g20090607t025544_v01_minerals_map.tif") as ds:
+        values, palette = ds.read(1), ds.colormap(1)
+        assert (ds.count, ds.dtypes, ds.nodata) == (1, ("uint8",), 255) and ds.transform[0] > 0
+    assert (values[classes == nodata] == 255).all() and (values[classes == 0] == 0).all()
+    named = classes > 0
+    assert (values[named & (clear == 1)] == classes[named & (clear == 1)]).all()
+    assert (values[named & (clear == 0)] == classes[named & (clear == 0)] + 100).all()
+    assert set(np.unique(values[named])) & {1, 2, 3, 4, 5}
+    style = ElementTree.parse(tmp_path / "out" / "m3g20090607t025544_v01_minerals_map.qml")
+    entries = {int(e.get("value")): e for e in style.iter("paletteEntry")}
+    assert sorted(entries) == [0, 1, 2, 3, 4, 5, 6, 101, 102, 103, 104, 105, 106]
+    for i, m in enumerate(expert.materials, start=1):
+        assert entries[i].get("label") == m.name and entries[i].get("color") == m.color
+        assert "#%02x%02x%02x" % palette[i][:3] == m.color and sum(palette[i + 100][:3]) > sum(palette[i][:3])
 
 
 def test_scene_truth_layout():
@@ -391,7 +410,7 @@ def test_a_material_with_a_tolerance_wins_if_it_fits_almost_as_well(library):
 
 def test_fit_equals_the_original_tetracorder_code():
     """Six real M3 pixels, fitted by Tetracorder's own Fortran (the data file says how) and by this package."""
-    data = json.loads((Path(__file__).parent / "data" / "tetracorder_bandmp.json").read_text())
+    data = json.loads((Path(__file__).parent / "data" / "tetracorder_bandmp.json").read_text(encoding="utf-8"))
     wl, pixels = np.array(data["wavelengths_nm"]), np.array(list(data["pixels"].values()))
     compared = 0
     for f in data["features"]:
@@ -420,3 +439,15 @@ def test_a_shallow_olivine_band_is_named_but_not_clear(library):
     assert (res.group_class[0, 0] == olivine + 1).all() and (res.group_margin[0, 0] >= 0.03).all()
     assert 0.03 < res.depth[olivine, 0, 0] < 0.055 < res.depth[olivine, 0, 1]
     assert res.group_clear[0, 0].tolist() == [False, True]
+
+
+def test_glass_on_bright_ground_is_named_but_not_clear():
+    """Olivine and pyroxene on a fresh crater wall look like glass; volcanic glass lies in dark deposits."""
+    lib = build_library(read_lunar_references(), WL, fwhm_from_spacing(WL), required_range=(540, 2500))
+    r = resolve(ExpertSystem.builtin(), lib, WL, GOOD)
+    glass = next(i for i, m in enumerate(r.expert.materials) if m.name == "Fe-bearing glass")
+    ref = lib.spectra[r.references_for(glass)[0].library_index]
+    at_158 = ref[np.argmin(np.abs(WL - 1580.0))]
+    res = identify(np.stack([ref * level / at_158 for level in (0.09, 0.20)])[None], r)
+    assert (res.group_class[0, 0] == glass + 1).all() and (res.group_margin[0, 0] >= 0.03).all()
+    assert res.group_clear[0, 0].tolist() == [True, False]
