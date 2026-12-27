@@ -171,7 +171,7 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
                                             consensus=None if ens is None else ens.consensus, valid=valid,
                                             colors=colors)
             except ImportError:
-                print("rasterio not installed: skipping GeoTIFF output")
+                print("Neither rasterio nor GDAL is installed: skipping GeoTIFF output")
     if figures:
         products.plot_mineral_map(result, colors, outdir / f"{prefix}_mineral_map.png",
                                   background=params["R1580"], title=f"{scene_id} – {expert.name}")

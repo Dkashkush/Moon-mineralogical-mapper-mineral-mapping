@@ -165,21 +165,58 @@ def grid_to_equirectangular(lon: np.ndarray, lat: np.ndarray, bands: np.ndarray,
 
 
 def write_geotiff(path: str | Path, grid: np.ndarray, transform: tuple, band_names: list[str]) -> Path:
-    """Write a gridded stack as a GeoTIFF in the Moon 2015 geographic CRS (needs rasterio)."""
-    import rasterio
+    """Write a gridded stack as a GeoTIFF in the Moon 2015 geographic CRS (needs rasterio or GDAL)."""
+    return _write_tif(path, grid.astype(np.float32), transform, band_names, NODATA)
+
+
+def _write_tif(path: str | Path, grid: np.ndarray, transform: tuple, band_names: list[str], nodata: float,
+               palette: dict[int, tuple] | None = None) -> Path:
+    """Write ``grid`` (bands, rows, cols) with rasterio, or with GDAL's own module where that is missing (QGIS)."""
+    path = Path(path)
+    try:
+        import rasterio
+    except ImportError:
+        return _write_tif_gdal(path, grid, transform, band_names, nodata, palette)
     from rasterio.crs import CRS
     from rasterio.transform import Affine
 
-    path = Path(path)
     a, b, c, d, e, f = transform
     with rasterio.open(
         path, "w", driver="GTiff", height=grid.shape[1], width=grid.shape[2], count=grid.shape[0],
-        dtype="float32", crs=CRS.from_wkt(MOON_GEOGCS_WKT), transform=Affine(b, c, a, e, f, d),
-        nodata=NODATA, compress="deflate",
+        dtype=grid.dtype.name, crs=CRS.from_wkt(MOON_GEOGCS_WKT), transform=Affine(b, c, a, e, f, d),
+        nodata=nodata, compress="deflate",
     ) as dst:
-        dst.write(grid.astype(np.float32))
+        dst.write(grid)
         for i, name in enumerate(band_names, start=1):
             dst.set_band_description(i, name)
+        if palette:
+            dst.write_colormap(1, palette)
+    return path
+
+
+def _write_tif_gdal(path: Path, grid: np.ndarray, transform: tuple, band_names: list[str], nodata: float,
+                    palette: dict[int, tuple] | None = None) -> Path:
+    from osgeo import gdal
+
+    kind = {"uint8": gdal.GDT_Byte, "float32": gdal.GDT_Float32}[grid.dtype.name]
+    ds = gdal.GetDriverByName("GTiff").Create(str(path), grid.shape[2], grid.shape[1], grid.shape[0], kind,
+                                              ["COMPRESS=DEFLATE"])
+    if ds is None:
+        raise OSError(f"GDAL could not create {path}: {gdal.GetLastErrorMsg()}")
+    ds.SetGeoTransform(transform)
+    ds.SetProjection(MOON_GEOGCS_WKT)
+    for i, name in enumerate(band_names, start=1):
+        band = ds.GetRasterBand(i)
+        band.SetNoDataValue(nodata)
+        band.SetDescription(name)
+        if palette and i == 1:  # the colour table has to come before the pixels
+            table = gdal.ColorTable()
+            for value, color in palette.items():
+                table.SetColorEntry(int(value), color)
+            band.SetColorTable(table)
+        band.WriteArray(grid[i - 1])
+    ds.FlushCache()
+    del band, ds  # GDAL closes the file when the last reference is gone
     return path
 
 
@@ -193,10 +230,6 @@ def write_mineral_map(path: str | Path, classes: np.ndarray, clear: np.ndarray, 
     """
     from xml.sax.saxutils import quoteattr
 
-    import rasterio
-    from rasterio.crs import CRS
-    from rasterio.transform import Affine
-
     values = np.where(classes > 0, classes + np.where(clear > 0, 0, NOT_CLEAR), 0)
     values = np.where(classes == NODATA, NOT_MAPPED, values).astype(np.uint8)
     rgb = [tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) for c in colors]
@@ -205,14 +238,8 @@ def write_mineral_map(path: str | Path, classes: np.ndarray, clear: np.ndarray, 
     legend += [(i + NOT_CLEAR, f"{name}, not clear", tuple(round(0.45 * v + 0.55 * 255) for v in c))
                for i, (name, c) in enumerate(zip(names, rgb), start=1)]
 
-    path = Path(path)
-    a, b, c, d, e, f = transform
-    with rasterio.open(path, "w", driver="GTiff", height=values.shape[0], width=values.shape[1], count=1,
-                       dtype="uint8", crs=CRS.from_wkt(MOON_GEOGCS_WKT), transform=Affine(b, c, a, e, f, d),
-                       nodata=NOT_MAPPED, compress="deflate") as dst:
-        dst.write(values, 1)
-        dst.write_colormap(1, {value: (*c, 255) for value, _, c in legend})
-        dst.set_band_description(1, "mineral")
+    path = _write_tif(path, values[None], transform, ["mineral"], NOT_MAPPED,
+                      {value: (*c, 255) for value, _, c in legend})
     entries = "\n".join(
         f'        <paletteEntry value="{value}" label={quoteattr(label)} color="#{c[0]:02x}{c[1]:02x}{c[2]:02x}" '
         f'alpha="{255 if value else 90}"/>' for value, label, c in legend)

@@ -1,6 +1,7 @@
 import csv
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from xml.etree import ElementTree
 
 import numpy as np
@@ -151,26 +152,46 @@ def test_reference_without_a_clear_band_is_not_used():
     assert [r.name for r in res.references_for(plag)] == ["Anorthite_SYN4"]
 
 
+def read_tif(path):
+    """Pixels, position, coordinate system and colours of a GeoTIFF, read with rasterio or (in QGIS's Python) GDAL."""
+    try:
+        import rasterio
+    except ImportError:
+        ds = pytest.importorskip("osgeo.gdal").Open(str(path))
+        first = ds.GetRasterBand(1)
+        table = first.GetColorTable()
+        colors = {i: table.GetColorEntry(i) for i in range(table.GetCount())} if table else None
+        return SimpleNamespace(bands=ds.ReadAsArray().reshape(ds.RasterCount, ds.RasterYSize, ds.RasterXSize),
+                               transform=ds.GetGeoTransform(), wkt=ds.GetProjection(), colors=colors,
+                               nodata=first.GetNoDataValue(),
+                               names=[ds.GetRasterBand(i + 1).GetDescription() for i in range(ds.RasterCount)])
+    with rasterio.open(path) as ds:
+        return SimpleNamespace(bands=ds.read(), transform=ds.transform.to_gdal(), wkt=ds.crs.to_wkt(),
+                               colors=ds.colormap(1) if ds.dtypes[0] == "uint8" else None, nodata=ds.nodata,
+                               names=list(ds.descriptions))
+
+
 def test_geotiff_is_georeferenced(tmp_path, library):
-    rasterio = pytest.importorskip("rasterio")
     from lunacorder.pipeline import map_scene
 
     folder = tmp_path / "M3_Project"
     write_scene(folder)
     with pytest.warns(UserWarning):
         map_scene(folder, "m3g20090607t025544_v01", library, tmp_path / "out", figures=False)
-    with rasterio.open(tmp_path / "out" / "m3g20090607t025544_v01_groups_map.tif") as ds:
-        left, bottom, right, top = ds.bounds
-        assert -20.1 < left < -19.9 and -19.3 < right < -19.1
-        assert 17.9 < bottom < 18.1 and 19.9 < top < 20.1
-        assert "1737400" in ds.crs.to_wkt()
-        classes, clear, nodata = ds.read(1), ds.read(4), ds.nodata
+    tif = read_tif(tmp_path / "out" / "m3g20090607t025544_v01_groups_map.tif")
+    left, width, _, top, _, height = tif.transform
+    right, bottom = left + width * tif.bands.shape[2], top + height * tif.bands.shape[1]
+    assert -20.1 < left < -19.9 and -19.3 < right < -19.1
+    assert 17.9 < bottom < 18.1 and 19.9 < top < 20.1
+    assert "1737400" in tif.wkt and tif.names[3] == "mafic name is clear (1 = yes)"
+    classes, clear, nodata = tif.bands[0], tif.bands[3], tif.nodata
 
     # The coloured map for GIS: names and colours in one band, paler and + 100 where the name is not clear
     expert = ExpertSystem.builtin()
-    with rasterio.open(tmp_path / "out" / "m3g20090607t025544_v01_minerals_map.tif") as ds:
-        values, palette = ds.read(1), ds.colormap(1)
-        assert (ds.count, ds.dtypes, ds.nodata) == (1, ("uint8",), 255) and ds.transform[0] > 0
+    tif = read_tif(tmp_path / "out" / "m3g20090607t025544_v01_minerals_map.tif")
+    values, palette = tif.bands[0], tif.colors
+    assert (tif.bands.shape[0], tif.bands.dtype, tif.nodata) == (1, np.uint8, 255) and "1737400" in tif.wkt
+    assert tif.transform == (left, width, 0.0, top, 0.0, height)
     assert (values[classes == nodata] == 255).all() and (values[classes == 0] == 0).all()
     named = classes > 0
     assert (values[named & (clear == 1)] == classes[named & (clear == 1)]).all()
