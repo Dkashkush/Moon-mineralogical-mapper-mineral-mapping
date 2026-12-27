@@ -472,3 +472,24 @@ def test_glass_on_bright_ground_is_named_but_not_clear():
     res = identify(np.stack([ref * level / at_158 for level in (0.09, 0.20)])[None], r)
     assert (res.group_class[0, 0] == glass + 1).all() and (res.group_margin[0, 0] >= 0.03).all()
     assert res.group_clear[0, 0].tolist() == [True, False]
+
+
+def test_cross_checks_do_not_depend_on_the_block_size(tmp_path, library, monkeypatch):
+    """Regression: SAM+SID, LSMA and CEM held a complete strip about ten times in memory. They now get it in blocks."""
+    from lunacorder import ensemble
+    from lunacorder.pipeline import map_scene
+
+    write_scene(tmp_path / "scene")
+    runs = []
+    for size in (ensemble.BLOCK_PIXELS, 700):
+        monkeypatch.setattr(ensemble, "BLOCK_PIXELS", size)
+        with pytest.warns(UserWarning):
+            _, extras = map_scene(tmp_path / "scene", "m3g20090607t025544_v01", library, tmp_path / str(size),
+                                  figures=False, map_project=False)
+        runs.append(extras["ensemble"])
+    whole, blocks = runs
+    for name in ("sam_spectrum", "sam_angle", "sid_value", "samsid_material", "lsma_fractions", "lsma_rmse",
+                 "lsma_dominant", "cem_score", "cem_detect", "consensus"):
+        a, b = getattr(whole, name), getattr(blocks, name)
+        assert np.isfinite(a).any(), name
+        np.testing.assert_allclose(a, b, atol=1e-6, err_msg=name)

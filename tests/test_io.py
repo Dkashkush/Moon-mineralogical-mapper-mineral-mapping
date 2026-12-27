@@ -251,3 +251,23 @@ def test_remove_streaks_follows_a_drifting_column_and_keeps_real_units(rows):
     # and destriping with no streak at all changes next to nothing
     clean = destripe(raw, np.ones(raw.shape[1:], np.float32))
     np.testing.assert_allclose(fixed[:, 3:15, good], clean[:, 3:15, good], rtol=0.004)
+
+
+def test_long_strips_are_processed_in_blocks():
+    """Regression: a complete strip needed five times its own size in memory. Blocks must not change the result."""
+    from lunacorder.m3 import destripe, m3_global_wavelengths
+    from lunacorder.parameters import band_parameters
+
+    wl = m3_global_wavelengths()
+    cube = np.random.default_rng(1).uniform(0.05, 0.3, (23, 6, len(wl))).astype(np.float32)
+    cube[4, 2] = np.nan
+    whole, blocks = band_parameters(wl, cube), band_parameters(wl, cube, block_rows=5)
+    assert list(whole) == list(blocks) == ["IBD1000", "IBD2000", "IBD1250", "R1580"]
+    for name in whole:
+        np.testing.assert_array_equal(whole[name], blocks[name])
+
+    gains = np.random.default_rng(2).uniform(0.98, 1.02, cube.shape[1:]).astype(np.float32)
+    expected = destripe(cube, gains)
+    same = destripe(cube, gains, in_place=True)
+    assert same is cube
+    np.testing.assert_array_equal(same, expected)

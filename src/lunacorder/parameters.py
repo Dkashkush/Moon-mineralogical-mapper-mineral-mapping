@@ -37,9 +37,14 @@ def integrated_band_depth(wavelengths: np.ndarray, cube: np.ndarray, left: tuple
 
 
 def band_parameters(wavelengths: np.ndarray, cube: np.ndarray,
-                    good_bands: np.ndarray | None = None) -> dict[str, np.ndarray]:
-    """IBD1000, IBD2000, IBD1250 and R1580 for a (rows, cols, bands) cube."""
-    out = {name: integrated_band_depth(wavelengths, cube, *spec, good_bands=good_bands)
+                    good_bands: np.ndarray | None = None, block_rows: int = 500) -> dict[str, np.ndarray]:
+    """IBD1000, IBD2000, IBD1250 and R1580 for a (rows, cols, bands) cube.
+
+    Works through ``block_rows`` rows at a time: a complete strip at once needs several times its own size.
+    """
+    out = {name: np.concatenate([integrated_band_depth(wavelengths, cube[a:a + block_rows], *spec,
+                                                       good_bands=good_bands)
+                                 for a in range(0, max(len(cube), 1), block_rows)])
            for name, spec in PARAMETERS.items()}
     wl = np.asarray(wavelengths, float)
     out["R1580"] = cube[..., int(np.argmin(np.abs(wl - 1580)))].astype(np.float32)

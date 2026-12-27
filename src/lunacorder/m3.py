@@ -340,8 +340,10 @@ def scene_column_gains(scene: "M3Scene", good: np.ndarray | None = None, target_
     return column_gains(sample, good)
 
 
-def destripe(cube: np.ndarray, gains: np.ndarray) -> np.ndarray:
-    """Divide each column's spectra by its gains (from :func:`column_gains`)."""
+def destripe(cube: np.ndarray, gains: np.ndarray, in_place: bool = False) -> np.ndarray:
+    """Divide each column's spectra by its gains (from :func:`column_gains`); ``in_place`` saves memory."""
+    if in_place:
+        return np.divide(cube, gains[None, :, :], out=cube, casting="same_kind")
     return (cube / gains[None, :, :]).astype(cube.dtype)
 
 

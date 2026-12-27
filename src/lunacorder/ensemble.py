@@ -9,7 +9,7 @@ SAM+SID, LSMA and CEM agree with it.
 from __future__ import annotations
 
 import csv
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +17,9 @@ import numpy as np
 from . import classic
 from .identify import IdentificationResult, ResolvedExpert
 from .library import SpectralLibrary
+
+# These methods need about ten double-precision copies of their input, so a strip is handed over in blocks
+BLOCK_PIXELS = 100_000
 
 
 @dataclass
@@ -88,7 +91,10 @@ def run_ensemble(cube: np.ndarray, wavelengths: np.ndarray, good: np.ndarray, li
     idx = np.flatnonzero(good)
     good[idx[np.isfinite(library.spectra[:, idx]).mean(axis=0) < 0.95]] = False
     wl = np.asarray(wavelengths, float)[good]
-    pix = cube.reshape(-1, cube.shape[-1])[:, good].astype(np.float64)
+    flat = cube.reshape(-1, cube.shape[-1])
+    n_pix = len(flat)
+    blocks = [slice(i, min(i + BLOCK_PIXELS, n_pix)) for i in range(0, n_pix, BLOCK_PIXELS)]
+    valid = np.concatenate([np.all(np.isfinite(flat[block][:, good]), axis=1) for block in blocks])
     lib = library.spectra[:, good].astype(np.float64)
     complete = np.all(np.isfinite(lib), axis=1)
     # Compare with the materials' reference spectra only: the question is "which mineral does
@@ -98,42 +104,72 @@ def run_ensemble(cube: np.ndarray, wavelengths: np.ndarray, good: np.ndarray, li
     lib_rows = np.flatnonzero(complete & is_ref) if (complete & is_ref).any() else np.flatnonzero(complete)
     n_mat = len(result.material_names)
 
+    def pixels(rows):
+        return flat[rows][:, good].astype(np.float64)
+
     def prep(a):
         """Identical pre-processing for pixels and references: smoothing, then hull removal."""
-        return classic.hull_removed(wl, classic.smooth(a, s.smooth_window) if s.smooth_window else a,
-                                    progress=progress and len(a) > 100_000)
+        return classic.hull_removed(wl, classic.smooth(a, s.smooth_window) if s.smooth_window else a)
 
-    # --- SAM + SID on band-depth spectra (1 - continuum-removed) -----------------
-    # On continuum-removed spectra every spectrum is close to 1, so angles are tiny for
-    # everything (featureless noise matched the library *better* than real pixels on the
-    # first real scene). Band-depth vectors keep only the absorptions, so a pixel without a
-    # band points in a random direction and fails the thresholds.
-    if progress:
-        print("SAM + SID ...", flush=True)
-    pix_cr = prep(pix)
-    lib_cr = prep(lib[lib_rows])
-    rm = row_materials(library, resolved)[lib_rows]
-    m = classic.sam_sid(1.0 - pix_cr, 1.0 - lib_cr, s.sam_max_rad, s.sid_max, row_material=rm)
-    sam_spectrum = np.where(m.sam_index >= 0, lib_rows[np.maximum(m.sam_index, 0)], -1)
-
-    # --- LSMA + CEM with one data-chosen endmember per material -------------------
+    # One data-chosen endmember per material, for LSMA and CEM
     chosen = choose_endmembers(resolved, result)
     em_mats = [i for i in sorted(chosen) if np.all(np.isfinite(lib[chosen[i]]))]
     em = lib[[chosen[i] for i in em_mats]]
     em_names = [f"{result.material_names[i]} ({library.names[chosen[i]]})" for i in em_mats]
 
+    # --- SAM + SID on band-depth spectra (1 - continuum-removed), and CEM -----------
+    # On continuum-removed spectra every spectrum is close to 1, so angles are tiny for
+    # everything (featureless noise matched the library *better* than real pixels on the
+    # first real scene). Band-depth vectors keep only the absorptions, so a pixel without a
+    # band points in a random direction and fails the thresholds.
+    # CEM runs on the same spectra (CR - 1): brightness-independent, so a dark pixel of the
+    # target scores like a bright one.
+    if progress:
+        print("SAM + SID and CEM ...", flush=True)
+    lib_depth = 1.0 - prep(lib[lib_rows])
+    rm = row_materials(library, resolved)[lib_rows]
+    background = classic.background_rows(valid) if em_mats else np.zeros(0, int)
+    background_cr = prep(pixels(background))
+    at = np.full(n_pix, -1, np.int32)  # where the continuum of a pixel is already removed
+    at[background] = np.arange(len(background))
+    if em_mats:
+        cem_bands, cem_weights = classic.cem_filter(background_cr - 1.0, prep(em) - 1.0)
+    cem_score = np.full((n_mat, n_pix), np.nan, np.float32)
+    cem_detect = np.zeros((n_mat, n_pix), bool)
+    matches = []
+    for block in blocks:
+        known, todo = at[block] >= 0, valid[block] & (at[block] < 0)
+        cr = np.full((block.stop - block.start, len(wl)), np.nan)
+        cr[known] = background_cr[at[block][known]]
+        cr[todo] = prep(pixels(np.flatnonzero(todo) + block.start))
+        matches.append(classic.sam_sid(1.0 - cr, lib_depth, s.sam_max_rad, s.sid_max, row_material=rm))
+        if em_mats:
+            cem_score[em_mats, block] = ((cr[:, cem_bands] - 1.0) @ cem_weights).T
+        if progress and len(blocks) > 2:
+            print(f"  {block.stop:,}/{n_pix:,} pixels", flush=True)
+    m = classic.MatchResult(*(np.concatenate([getattr(part, f.name) for part in matches])
+                              for f in fields(classic.MatchResult)))
+    sam_spectrum = np.where(m.sam_index >= 0, lib_rows[np.maximum(m.sam_index, 0)], -1)
+    if em_mats:
+        cem_detect[em_mats] = classic.cem_detections(cem_score[em_mats].T, s.cem_min_score, s.cem_min_z).T
+
+    # --- LSMA ----------------------------------------------------------------------
     frac = rmse = dominant = None
     if s.lsma and em_mats:
         # Local background: the scene's median spectrum, i.e. the "average soil" a detection
         # has to stand out from (common practice in lunar unmixing).
-        valid_pix = pix[np.all(np.isfinite(pix), axis=1)]
-        background = np.median(valid_pix, axis=0)[None, :]
-        em_all = np.vstack([em, background])
+        median = np.array([np.median(flat[valid, band].astype(np.float64)) for band in np.flatnonzero(good)])
+        em_all = np.vstack([em, median[None, :]])
         em_names = [*em_names, "scene background (median spectrum)"]
         if progress:
             print(f"LSMA with {len(em_mats)} mineral endmember(s) + background"
                   f"{' + shade' if s.lsma_shade else ''} ...", flush=True)
-        frac, rmse = classic.lsma(pix, em_all, shade=s.lsma_shade, progress=progress)
+        parts = []
+        for block in blocks:
+            parts.append(classic.lsma(pixels(block), em_all, shade=s.lsma_shade))
+            if progress and len(blocks) > 2:
+                print(f"  {block.stop:,}/{n_pix:,} pixels", flush=True)
+        frac, rmse = (np.concatenate(x) for x in zip(*parts))
         non_shade = frac[:, : len(em_mats) + 1]
         with np.errstate(invalid="ignore"):
             dom = np.nanargmax(np.where(np.isfinite(non_shade), non_shade, -1), axis=1)
@@ -141,23 +177,9 @@ def run_ensemble(cube: np.ndarray, wavelengths: np.ndarray, good: np.ndarray, li
         ok = np.isfinite(rmse) & (rmse <= s.lsma_max_rmse) & mineral_dom
         dominant = np.where(ok, np.asarray(em_mats)[np.minimum(dom, len(em_mats) - 1)] + 1, 0)
 
-    cem_score = np.full((n_mat, pix.shape[0]), np.nan, np.float32)
-    cem_detect = np.zeros((n_mat, pix.shape[0]), bool)
-    if em_mats:
-        if progress:
-            print("CEM ...", flush=True)
-        # CEM on continuum-removed band-depth spectra (CR - 1): brightness-independent,
-        # so a dark pixel of the target scores like a bright one.
-        em_cr = prep(em) - 1.0
-        scores = classic.cem(pix_cr - 1.0, em_cr)
-        det = classic.cem_detections(scores, s.cem_min_score, s.cem_min_z)
-        for j, mi in enumerate(em_mats):
-            cem_score[mi] = scores[:, j]
-            cem_detect[mi] = det[:, j]
-
     # --- consensus with the feature-fitting winner (group 0) ----------------------
     winner = result.group_class[0].ravel()
-    consensus = np.zeros(pix.shape[0], np.int8)
+    consensus = np.zeros(n_pix, np.int8)
     has = winner > 0
     consensus += (has & (m.agree_material == winner)).astype(np.int8)
     if dominant is not None:

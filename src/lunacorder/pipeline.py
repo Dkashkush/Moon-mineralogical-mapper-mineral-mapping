@@ -121,7 +121,7 @@ def map_scene(folder: str | Path, scene_id: str, library: str | Path | SpectralL
         from .m3 import destripe as apply_destripe
 
         gains = scene_column_gains(scene, good, cols=cols) if destripe == "strip" else column_gains(cube, good)
-        cube = remove_streaks(scene, apply_destripe(cube, gains), good, gains, rows, cols)
+        cube = remove_streaks(scene, apply_destripe(cube, gains, in_place=True), good, gains, rows, cols)
         print(f"Destriped ({destripe}): column gains {np.percentile(gains[:, good], 1):.3f}-"
               f"{np.percentile(gains[:, good], 99):.3f}")
     state = detector_state(scene_id) if ground_truth == "auto" else ground_truth

@@ -4,7 +4,8 @@ These are the methods from the project's earlier notebooks, re-implemented with 
 problems found in them fixed:
 
 * **Memory.** SAM/SID are vectorised but processed in pixel chunks. A full M3 strip
-  (5.4 M pixels x ~600 library spectra) would need ~13 GB as one matrix.
+  (5.4 M pixels x ~600 library spectra) would need ~13 GB as one matrix. ``ensemble.py`` also
+  hands the pixels to all methods here in blocks.
 * **Endmembers.** SAM/SID compare pixels with *individual* library spectra and then
   report the material each spectrum belongs to. Averaging continuum-removed spectra
   of different compositions smears band positions, so it is not done.
@@ -179,29 +180,46 @@ def lsma(pixels: np.ndarray, endmembers: np.ndarray, shade: bool = True, weight:
 # ---------------------------------------------------------------------------
 
 
-def cem(pixels: np.ndarray, targets: np.ndarray, reg: float = 1e-6, max_background: int = 100_000,
-        seed: int = 0) -> np.ndarray:
-    """Constrained Energy Minimisation (Harsanyi, 1993) for each target spectrum.
+MAX_BACKGROUND = 100_000  # pixels that define CEM's background
 
-    Uses the sample correlation matrix R of valid pixels (a random subsample of at
-    most ``max_background``), Tikhonov-regularised by ``reg * trace(R)/B``. The filter
-    w = R⁻¹d / (dᵀR⁻¹d) gives score 1 for a pure target and ≈ 0 for background.
-    Returns scores (N, T); invalid pixels are NaN.
+
+def background_rows(valid: np.ndarray, max_background: int = MAX_BACKGROUND, seed: int = 0) -> np.ndarray:
+    """Rows of the valid pixels, or a random sample of at most ``max_background`` of them."""
+    rows = np.flatnonzero(valid)
+    if len(rows) > max_background:
+        rows = rows[np.random.default_rng(seed).choice(len(rows), max_background, replace=False)]
+    return rows
+
+
+def cem_filter(background: np.ndarray, targets: np.ndarray, reg: float = 1e-6) -> tuple[np.ndarray, np.ndarray]:
+    """Bands in use (B,) and CEM filters (bands in use, T) for the target spectra (T, B).
+
+    Uses the sample correlation matrix R of the background pixels, Tikhonov-regularised by
+    ``reg * trace(R)/B``. The filter w = R⁻¹d / (dᵀR⁻¹d) gives score 1 for a pure target and ≈ 0 for
+    background.
     """
     t = np.asarray(targets, np.float64)
     use = np.all(np.isfinite(t), axis=0)
     t = t[:, use]
-    x = np.asarray(pixels, np.float64)[:, use]
-    ok = np.all(np.isfinite(x), axis=1)
-    bg = x[ok]
-    if len(bg) > max_background:
-        bg = bg[np.random.default_rng(seed).choice(len(bg), max_background, replace=False)]
+    bg = background[:, use]
     r = bg.T @ bg / len(bg)
     r += np.eye(r.shape[0]) * reg * np.trace(r) / r.shape[0]
     r_inv_d = np.linalg.solve(r, t.T)  # (B, T)
-    w = r_inv_d / np.einsum("bt,tb->t", r_inv_d, t)[None, :]
-    scores = np.full((x.shape[0], t.shape[0]), np.nan, np.float32)
-    scores[ok] = x[ok] @ w
+    return use, r_inv_d / np.einsum("bt,tb->t", r_inv_d, t)[None, :]
+
+
+def cem(pixels: np.ndarray, targets: np.ndarray, reg: float = 1e-6, max_background: int = MAX_BACKGROUND,
+        seed: int = 0) -> np.ndarray:
+    """Constrained Energy Minimisation (Harsanyi, 1993) for each target spectrum.
+
+    The background is all valid pixels, or a random sample of them (:func:`cem_filter`).
+    Returns scores (N, T); invalid pixels are NaN.
+    """
+    x = np.asarray(pixels, np.float64)
+    ok = np.all(np.isfinite(x[:, np.all(np.isfinite(targets), axis=0)]), axis=1)
+    use, w = cem_filter(x[background_rows(ok, max_background, seed)], targets, reg)
+    scores = np.full((len(x), w.shape[1]), np.nan, np.float32)
+    scores[ok] = x[ok][:, use] @ w
     return scores
 
 
